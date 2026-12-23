@@ -81,8 +81,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         })}
       </div>
 
-      {/* Feature Cards Stack */}
-      <section className="flex flex-col gap-gutter-md" aria-label="Core features">
+      {/* Feature Cards Stack (1-col phone, 2-col tablet) */}
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md" aria-label="Core features">
         {showCategory('tracker') && (
           <>
             <ActivityRingsCard
@@ -278,6 +278,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           <span className="font-mono text-mono-sm text-primary tabular-nums">75 Modules</span>
         </div>
 
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md">
         {PLATFORM_MODULES_DIRECTORY.map((group) => (
           <article
             key={group.code}
@@ -313,6 +314,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             </div>
           </article>
         ))}
+        </div>
       </section>
 
       {/* Simple Pricing Comparison Card */}

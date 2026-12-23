@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AiAndDevicesView } from './components/AiAndDevicesView';
 import { ExploreView } from './components/ExploreView';
 import { AuthUser, LoginRegisterView } from './components/LoginRegisterView';
+import { MobileTabletGate } from './components/MobileTabletGate';
 import { NutritionView } from './components/NutritionView';
 import { SettingsModal } from './components/SettingsModal';
 import { SocialView } from './components/SocialView';
@@ -87,7 +88,11 @@ export const App: React.FC = () => {
   };
 
   if (!authUser) {
-    return <LoginRegisterView onAuthenticated={handleAuthenticated} />;
+    return (
+      <MobileTabletGate>
+        <LoginRegisterView onAuthenticated={handleAuthenticated} />
+      </MobileTabletGate>
+    );
   }
 
   const handleNavigate = (tab: NavTab, nextSubView?: string) => {
@@ -97,8 +102,9 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen w-full bg-background text-on-background flex justify-center">
-      <div className="min-h-screen w-full max-w-[390px] px-page-margin pt-gutter-lg pb-24 flex flex-col gap-gutter-xl">
+    <MobileTabletGate>
+      <div className="min-h-screen w-full bg-background text-on-background flex justify-center">
+        <div className="min-h-screen w-full max-w-[430px] md:max-w-[768px] lg:max-w-[920px] px-page-margin md:px-8 safe-top pb-28 flex flex-col gap-gutter-xl">
         {/* Header: Top-Left Settings + Brand */}
         <header className="flex items-center justify-between gap-gutter-md">
           <div className="flex items-center gap-gutter-sm">
@@ -212,10 +218,10 @@ export const App: React.FC = () => {
         </footer>
       </div>
 
-      {/* Bottom Mobile App Navigation */}
+      {/* Bottom Mobile/Tablet App Navigation */}
       <nav
         aria-label="Primary navigation"
-        className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] bg-surface-container-lowest/95 backdrop-blur border-t border-outline-variant px-gutter-xs py-gutter-xs grid grid-cols-6 gap-gutter-xs z-40"
+        className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] md:max-w-[768px] lg:max-w-[920px] bg-surface-container-lowest/95 backdrop-blur border-t border-outline-variant px-gutter-xs md:px-gutter-lg pt-gutter-xs safe-bottom grid grid-cols-6 gap-gutter-xs md:gap-gutter-sm z-40"
       >
         {NAV_ITEMS.map((item) => {
           const active = activeTab === item.id;
@@ -247,6 +253,7 @@ export const App: React.FC = () => {
         onSignOut={handleSignOut}
       />
     </div>
+    </MobileTabletGate>
   );
 };
 

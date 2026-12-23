@@ -388,7 +388,7 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
 
   return (
     <div className="min-h-screen w-full bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background font-body antialiased flex justify-center">
-      <div className="min-h-screen w-full max-w-[390px] mx-auto px-page-margin py-gutter-lg flex flex-col justify-between gap-gutter-xl relative">
+      <div className="min-h-screen w-full max-w-[430px] md:max-w-[540px] mx-auto px-page-margin safe-top safe-bottom flex flex-col justify-between gap-gutter-xl relative">
         {/* Top Bar: Settings option in Top-Left Corner + Brand Wordmark */}
         <header className="flex items-center justify-between gap-gutter-md">
           <div className="flex items-center gap-gutter-sm">

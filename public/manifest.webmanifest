@@ -1,0 +1,11 @@
+{
+  "name": "FITMIND AI — Android & iOS",
+  "short_name": "FITMIND AI",
+  "description": "Mobile & tablet fitness tracking app for Android and iOS.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0D1320",
+  "theme_color": "#0D1320",
+  "orientation": "portrait-primary",
+  "categories": ["fitness", "health", "lifestyle"]
+}
