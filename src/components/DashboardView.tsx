@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { useStepTracker } from '../features/step-tracking';
 import { FitmindState } from '../store/useFitmindStore';
 import { AuthUser } from './LoginRegisterView';
 
@@ -24,17 +25,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [quizAnswer, setQuizAnswer] = useState<'none' | 'correct' | 'wrong'>('none');
   const [dismissed, setDismissed] = useState<Record<string, boolean>>({});
 
+  const userProfile = useMemo(
+    () => ({ weightKg: 70, heightCm: 170, gender: 'other' as const }),
+    []
+  );
+  const stepTracker = useStepTracker(userProfile);
+
+  const liveSteps = state.stepsToday + stepTracker.steps;
+  const liveCalories = Math.round(state.caloriesBurnedToday + stepTracker.caloriesBurned);
+
   const heartGoal = Math.max(1, state.settings.heartPointsGoal || 40);
   const stepsGoal = Math.max(1, 10000);
   const heartPct = Math.min(1, state.heartPointsToday / heartGoal);
-  const stepsPct = Math.min(1, state.stepsToday / stepsGoal);
+  const stepsPct = Math.min(1, liveSteps / stepsGoal);
 
   const heartArc = 490;
   const stepsArc = 390;
   const heartOffset = Math.round(heartArc * (1 - heartPct));
   const stepsOffset = Math.round(stepsArc * (1 - stepsPct));
 
-  const distanceKm = state.sessions.reduce((sum, s) => sum + s.distanceKm, 0);
+  const distanceKm =
+    state.sessions.reduce((sum, s) => sum + s.distanceKm, 0) + stepTracker.distanceKm;
   const totalElevation = state.sessions.reduce((sum, s) => sum + s.elevationM, 0);
   const weeklyEffort = state.sessions.reduce((sum, s) => sum + s.relativeEffort, 0);
   const prCount = state.sessions.filter((s) => s.isPR).length;
@@ -149,7 +160,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {state.heartPointsToday}
             </span>
             <span className="font-headline text-headline-md tabular-nums text-light-primary dark:text-dark-primary">
-              {state.stepsToday.toLocaleString('en-IN')}
+              {liveSteps.toLocaleString('en-IN')}
             </span>
           </div>
         </div>
@@ -178,7 +189,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="w-full grid grid-cols-3 gap-gutter-md pt-gutter-xs">
           <div className="flex flex-col items-center gap-gutter-xs text-center">
             <span className="font-headline text-headline-md tabular-nums text-light-primary dark:text-dark-primary">
-              {state.caloriesBurnedToday.toLocaleString('en-IN')}
+              {liveCalories.toLocaleString('en-IN')}
             </span>
             <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
               Cal
@@ -201,6 +212,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </span>
           </div>
         </div>
+
+        {/* Live Step Sensor Toggle */}
+        <button
+          type="button"
+          onClick={() =>
+            stepTracker.isTracking
+              ? stepTracker.stopTracking()
+              : void stepTracker.startTracking()
+          }
+          className={`inline-flex items-center gap-gutter-xs px-gutter-lg min-h-[38px] rounded-full border text-label-sm transition-colors duration-state-change ${
+            stepTracker.isTracking
+              ? 'bg-light-primary-container/25 dark:bg-dark-primary-container/25 border-light-primary dark:border-dark-primary text-light-primary dark:text-dark-primary'
+              : 'bg-light-surface-container-low dark:bg-dark-surface-container-low border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant'
+          }`}
+        >
+          <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+            {stepTracker.isTracking ? 'sensors' : 'directions_walk'}
+          </span>
+          <span>
+            {stepTracker.isTracking
+              ? `Tracking live · ${stepTracker.paceFormatted}`
+              : 'Start Live Step Sensor'}
+          </span>
+        </button>
       </section>
 
       {/* Main Cards Grid (1-col phone, 2-col tablet) */}
