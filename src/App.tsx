@@ -10,12 +10,22 @@ import { WorkoutsView } from './components/WorkoutsView';
 import { useFitmindStore } from './store/useFitmindStore';
 import { NavTab } from './types';
 
+import { getOrCreateDeviceId } from './lib/deviceSecurity';
+
 const AUTH_STORAGE_KEY = 'fitmind_ai_auth_v1';
 
 function loadAuthUser(): AuthUser | null {
   try {
     const raw = localStorage.getItem(AUTH_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as AuthUser) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthUser;
+    // Enforce device binding: reject any session copied from a different device
+    const currentDeviceId = getOrCreateDeviceId();
+    if (!parsed.deviceId || parsed.deviceId !== currentDeviceId) {
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+      return null;
+    }
+    return parsed;
   } catch {
     return null;
   }

@@ -149,6 +149,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   .filter(Boolean)
                   .join(' · ')}
               </span>
+              {authUser.deviceFingerprint && (
+                <span className="text-[11px] font-mono text-primary">
+                  Trusted Device: {authUser.deviceFingerprint}
+                  {authUser.deviceLabel ? ` · ${authUser.deviceLabel}` : ''}
+                </span>
+              )}
             </div>
             <button
               type="button"
