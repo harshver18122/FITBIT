@@ -1,17 +1,15 @@
 import React, { useState } from 'react';
-import { AiAndDevicesView } from './components/AiAndDevicesView';
-import { ExploreView } from './components/ExploreView';
+import { AccountSettingsView } from './components/AccountSettingsView';
+import { BrowseView } from './components/BrowseView';
+import { DashboardView } from './components/DashboardView';
+import { JournalView } from './components/JournalView';
 import { AuthUser, LoginRegisterView } from './components/LoginRegisterView';
 import { MobileTabletGate } from './components/MobileTabletGate';
-import { NutritionView } from './components/NutritionView';
-import { SettingsModal } from './components/SettingsModal';
-import { SocialView } from './components/SocialView';
-import { TrackerView } from './components/TrackerView';
-import { WorkoutsView } from './components/WorkoutsView';
-import { useFitmindStore } from './store/useFitmindStore';
-import { NavTab } from './types';
-
+import { ProfileView } from './components/ProfileView';
 import { getOrCreateDeviceId } from './lib/deviceSecurity';
+import { useFitmindStore } from './store/useFitmindStore';
+
+type StitchTab = 'home' | 'journal' | 'browse' | 'profile';
 
 const AUTH_STORAGE_KEY = 'fitmind_ai_auth_v1';
 
@@ -20,7 +18,6 @@ function loadAuthUser(): AuthUser | null {
     const raw = localStorage.getItem(AUTH_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as AuthUser;
-    // Enforce device binding: reject any session copied from a different device
     const currentDeviceId = getOrCreateDeviceId();
     if (!parsed.deviceId || parsed.deviceId !== currentDeviceId) {
       localStorage.removeItem(AUTH_STORAGE_KEY);
@@ -32,13 +29,11 @@ function loadAuthUser(): AuthUser | null {
   }
 }
 
-const NAV_ITEMS: { id: NavTab; label: string; icon: string }[] = [
-  { id: 'explore', label: 'Explore', icon: 'explore' },
-  { id: 'tracker', label: 'Tracker', icon: 'ecg_heart' },
-  { id: 'workouts', label: 'Workouts', icon: 'fitness_center' },
-  { id: 'nutrition', label: 'Food', icon: 'restaurant' },
-  { id: 'social', label: 'Social', icon: 'groups' },
-  { id: 'ai', label: 'AI', icon: 'smart_toy' },
+const NAV_ITEMS: { id: StitchTab; label: string; icon: string }[] = [
+  { id: 'home', label: 'Home', icon: 'track_changes' },
+  { id: 'journal', label: 'Journal', icon: 'assignment' },
+  { id: 'browse', label: 'Browse', icon: 'list_alt' },
+  { id: 'profile', label: 'Profile', icon: 'person' },
 ];
 
 export const App: React.FC = () => {
@@ -47,26 +42,12 @@ export const App: React.FC = () => {
     addQuick15Min,
     recordSession,
     toggleKudos,
-    addComment,
-    toggleShareSession,
-    logWorkoutExercise,
-    logMeal,
-    removeMeal,
-    toggleSaveRoute,
-    addCustomRoute,
-    toggleJoinChallenge,
-    toggleJoinClub,
-    createClub,
-    toggleFollowAthlete,
-    toggleWearable,
-    syncAllWearables,
     updateSettings,
     resetDemoData,
   } = useFitmindStore();
 
   const [authUser, setAuthUser] = useState<AuthUser | null>(loadAuthUser);
-  const [activeTab, setActiveTab] = useState<NavTab>('explore');
-  const [subView, setSubView] = useState<string | undefined>(undefined);
+  const [activeTab, setActiveTab] = useState<StitchTab>('home');
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const handleAuthenticated = (user: AuthUser) => {
@@ -80,10 +61,30 @@ export const App: React.FC = () => {
 
   const handleSignOut = () => {
     setAuthUser(null);
+    setSettingsOpen(false);
     try {
       localStorage.removeItem(AUTH_STORAGE_KEY);
     } catch {
       // ignore
+    }
+  };
+
+  const handleNavigate = (tab: StitchTab) => {
+    setSettingsOpen(false);
+    setActiveTab(tab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleQuickAction = (
+    action: 'meal' | 'bp' | 'weight' | 'activity' | 'workout'
+  ) => {
+    if (action === 'activity' || action === 'workout') {
+      addQuick15Min();
+      handleNavigate('journal');
+    } else if (action === 'meal') {
+      handleNavigate('browse');
+    } else {
+      handleNavigate('profile');
     }
   };
 
@@ -95,164 +96,94 @@ export const App: React.FC = () => {
     );
   }
 
-  const handleNavigate = (tab: NavTab, nextSubView?: string) => {
-    setActiveTab(tab);
-    setSubView(nextSubView);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
   return (
     <MobileTabletGate>
-      <div className="min-h-screen w-full bg-background text-on-background flex justify-center">
-        <div className="min-h-screen w-full max-w-[430px] md:max-w-[768px] lg:max-w-[920px] px-page-margin md:px-8 safe-top pb-28 flex flex-col gap-gutter-xl">
-        {/* Header: Top-Left Settings + Brand */}
-        <header className="flex items-center justify-between gap-gutter-md">
-          <div className="flex items-center gap-gutter-sm">
-            <button
-              data-component-id="button-icon"
-              data-component-type="button"
-              data-component-variant="icon"
-              type="button"
-              aria-label="Open settings"
-              onClick={() => setSettingsOpen(true)}
-              className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-surface-container-low border border-outline-variant text-on-surface transition-colors duration-state-change hover:bg-surface-container-high focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      <div className="min-h-screen w-full bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background flex justify-center">
+        <div className="min-h-screen w-full max-w-[430px] md:max-w-[768px] lg:max-w-[920px] px-page-margin md:px-8 safe-top pb-28 flex flex-col gap-gutter-xl relative">
+          <main className="flex-1 flex flex-col">
+            {settingsOpen ? (
+              <AccountSettingsView
+                settings={state.settings}
+                authUser={authUser}
+                onBack={() => setSettingsOpen(false)}
+                onUpdate={updateSettings}
+                onResetAll={resetDemoData}
+                onSignOut={handleSignOut}
+              />
+            ) : (
+              <>
+                {activeTab === 'home' && (
+                  <DashboardView
+                    state={state}
+                    authUser={authUser}
+                    onOpenSettings={() => setSettingsOpen(true)}
+                    onQuickAction={handleQuickAction}
+                    onOpenBrowse={() => handleNavigate('browse')}
+                  />
+                )}
+                {activeTab === 'journal' && (
+                  <JournalView
+                    state={state}
+                    authUser={authUser}
+                    onOpenSettings={() => setSettingsOpen(true)}
+                    onToggleKudos={toggleKudos}
+                    onRecordSession={recordSession}
+                  />
+                )}
+                {activeTab === 'browse' && (
+                  <BrowseView
+                    state={state}
+                    authUser={authUser}
+                    onOpenSettings={() => setSettingsOpen(true)}
+                  />
+                )}
+                {activeTab === 'profile' && (
+                  <ProfileView
+                    state={state}
+                    authUser={authUser}
+                    onOpenSettings={() => setSettingsOpen(true)}
+                    onUpdateHeartGoal={(heartPointsGoal) =>
+                      updateSettings({ heartPointsGoal })
+                    }
+                  />
+                )}
+              </>
+            )}
+          </main>
+        </div>
+
+        {/* Floating Pill Bottom Navigation Dock (Exact Stitch Design) */}
+        {!settingsOpen && (
+          <div className="fixed bottom-3 left-1/2 -translate-x-1/2 w-full max-w-[430px] md:max-w-[540px] px-page-margin safe-bottom z-40 pointer-events-none">
+            <nav
+              aria-label="Primary navigation"
+              className="pointer-events-auto rounded-full bg-light-surface-container-low/95 dark:bg-dark-surface-container-low/95 backdrop-blur border border-light-outline-variant dark:border-dark-outline-variant px-gutter-sm py-gutter-xs grid grid-cols-4 gap-gutter-xs"
             >
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                settings
-              </span>
-            </button>
-            <span className="text-label-sm text-on-surface-variant">Settings</span>
+              {NAV_ITEMS.map((item) => {
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => handleNavigate(item.id)}
+                    className={`flex flex-col items-center justify-center gap-gutter-xs py-gutter-xs rounded-full transition-colors duration-state-change ${
+                      active
+                        ? 'bg-light-primary/15 dark:bg-dark-primary/15 text-light-primary dark:text-dark-primary'
+                        : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+                      {item.icon}
+                    </span>
+                    <span className="text-label-sm">{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
           </div>
-
-          <button
-            type="button"
-            onClick={() => handleNavigate('explore')}
-            className="flex items-center gap-gutter-sm"
-          >
-            <span className="inline-flex items-center justify-center w-7 h-7 rounded-sm bg-primary text-on-primary font-headline text-label-lg">
-              F
-            </span>
-            <span className="font-headline text-title-md text-on-surface tracking-tight">
-              FITMIND AI
-            </span>
-          </button>
-        </header>
-
-        <main className="flex flex-col gap-gutter-xl flex-1">
-          {activeTab === 'explore' && (
-            <ExploreView
-              state={state}
-              onQuickAdd15={addQuick15Min}
-              onNavigate={handleNavigate}
-              onUpgradePremium={() => handleNavigate('ai', 'premium')}
-            />
-          )}
-
-          {activeTab === 'tracker' && (
-            <TrackerView
-              state={state}
-              initialSubView={subView}
-              onQuickAdd15={addQuick15Min}
-              onRecordSession={recordSession}
-              onToggleSaveRoute={toggleSaveRoute}
-              onAddCustomRoute={addCustomRoute}
-            />
-          )}
-
-          {activeTab === 'workouts' && (
-            <WorkoutsView
-              state={state}
-              initialSubView={subView}
-              onLogWorkoutExercise={logWorkoutExercise}
-            />
-          )}
-
-          {activeTab === 'nutrition' && (
-            <NutritionView
-              state={state}
-              onLogMeal={logMeal}
-              onRemoveMeal={removeMeal}
-            />
-          )}
-
-          {activeTab === 'social' && (
-            <SocialView
-              state={state}
-              initialSubView={subView}
-              onToggleKudos={toggleKudos}
-              onAddComment={addComment}
-              onToggleShare={toggleShareSession}
-              onToggleJoinChallenge={toggleJoinChallenge}
-              onToggleJoinClub={toggleJoinClub}
-              onCreateClub={createClub}
-              onToggleFollowAthlete={toggleFollowAthlete}
-            />
-          )}
-
-          {activeTab === 'ai' && (
-            <AiAndDevicesView
-              state={state}
-              initialSubView={subView}
-              onToggleWearable={toggleWearable}
-              onSyncAllWearables={syncAllWearables}
-              onTogglePremium={() =>
-                updateSettings({
-                  tier: state.settings.tier === 'premium' ? 'free' : 'premium',
-                })
-              }
-              onToggleSundayReport={() =>
-                updateSettings({
-                  sundayWeeklyReportOptIn: !state.settings.sundayWeeklyReportOptIn,
-                })
-              }
-            />
-          )}
-        </main>
-
-        {/* Footer Disclaimer */}
-        <footer className="pt-gutter-md border-t border-outline-variant flex items-center justify-between gap-gutter-md">
-          <span className="text-label-sm text-on-surface-variant">
-            Fitness tracking tool · Not medical advice
-          </span>
-          <span className="text-label-sm text-on-surface-variant">18+ India</span>
-        </footer>
+        )}
       </div>
-
-      {/* Bottom Mobile/Tablet App Navigation */}
-      <nav
-        aria-label="Primary navigation"
-        className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] md:max-w-[768px] lg:max-w-[920px] bg-surface-container-lowest/95 backdrop-blur border-t border-outline-variant px-gutter-xs md:px-gutter-lg pt-gutter-xs safe-bottom grid grid-cols-6 gap-gutter-xs md:gap-gutter-sm z-40"
-      >
-        {NAV_ITEMS.map((item) => {
-          const active = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => handleNavigate(item.id)}
-              className={`flex flex-col items-center justify-center py-gutter-xs rounded-md transition-colors duration-state-change ${
-                active ? 'text-primary bg-surface-container-low' : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-            >
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                {item.icon}
-              </span>
-              <span className="text-[11px] font-medium leading-tight">{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
-
-      <SettingsModal
-        open={settingsOpen}
-        settings={state.settings}
-        authUser={authUser}
-        onClose={() => setSettingsOpen(false)}
-        onUpdate={updateSettings}
-        onResetDemo={resetDemoData}
-        onSignOut={handleSignOut}
-      />
-    </div>
     </MobileTabletGate>
   );
 };
