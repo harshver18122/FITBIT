@@ -1,10 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  generateClientOtp,
   getDeviceLabel,
   getOrCreateDeviceId,
   getShortDeviceFingerprint,
-  sha256Hex,
 } from '../lib/deviceSecurity';
 
 export interface AuthUser {
@@ -20,14 +18,6 @@ export interface AuthUser {
 
 interface LoginRegisterViewProps {
   onAuthenticated: (user: AuthUser) => void;
-}
-
-interface LocalChallenge {
-  otpHash: string;
-  target: string;
-  channel: 'phone' | 'email';
-  deviceId: string;
-  expiresAt: number;
 }
 
 const MAX_VERIFY_ATTEMPTS = 3;
@@ -59,13 +49,9 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
   const [formFeedback, setFormFeedback] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Server or local signed challenge
+  // Server-signed device-bound challenge (OTP is never stored or exposed on the client)
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
-  const [localChallenge, setLocalChallenge] = useState<LocalChallenge | null>(null);
-  const [deliveryMode, setDeliveryMode] = useState<
-    'email-sent' | 'sms-pending-provider' | 'dev-preview' | null
-  >(null);
-  const [previewOtp, setPreviewOtp] = useState<string | null>(null);
+  const [deliveryMode, setDeliveryMode] = useState<'email-sent' | 'sms-sent' | null>(null);
   const [attemptsLeft, setAttemptsLeft] = useState(MAX_VERIFY_ATTEMPTS);
 
   // Quick Settings Drawer
@@ -141,43 +127,33 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
 
       const contentType = response.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
-        throw new Error('STATIC_FALLBACK');
+        setFormError(
+          'OTP verification service is unavailable in this environment. Deploy on Vercel with RESEND_API_KEY and Twilio credentials.'
+        );
+        return false;
       }
 
       const data = await response.json();
       if (!response.ok) {
-        setFormError(data.error || 'Could not generate verification code.');
-        return;
+        setFormError(data.error || 'Could not send verification code.');
+        return false;
       }
 
       setChallengeToken(data.challengeToken);
-      setLocalChallenge(null);
-      setDeliveryMode(data.deliveryMode);
-      setPreviewOtp(data.previewOtp || null);
+      setDeliveryMode(data.deliveryMode === 'sms-sent' ? 'sms-sent' : 'email-sent');
       setFormFeedback(
         data.deliveryNote ||
-          `6-digit OTP locked to ${deviceLabel} (${deviceFingerprint}).`
+          `6-digit OTP sent to your ${channel === 'email' ? 'email' : 'mobile number'}. Valid only on ${deviceLabel} (${deviceFingerprint}).`
       );
       setOtpChannel(channel);
       setOtpSecondsLeft(data.ttlSeconds || 300);
       setStep('otp');
+      return true;
     } catch {
-      // Fallback for plain local `vite dev` without Vercel serverless API
-      const generated = generateClientOtp();
-      const expiresAt = Date.now() + 5 * 60 * 1000;
-      const otpHash = await sha256Hex(
-        `${generated}:${target}:${channel}:${deviceId}:${expiresAt}`
+      setFormError(
+        'Unable to reach the OTP server. Please check your connection and try again.'
       );
-      setChallengeToken(null);
-      setLocalChallenge({ otpHash, target, channel, deviceId, expiresAt });
-      setDeliveryMode(channel === 'email' ? 'dev-preview' : 'sms-pending-provider');
-      setPreviewOtp(generated);
-      setFormFeedback(
-        `Local device-bound verification code generated for ${deviceLabel} (${deviceFingerprint}).`
-      );
-      setOtpChannel(channel);
-      setOtpSecondsLeft(300);
-      setStep('otp');
+      return false;
     } finally {
       setIsSending(false);
     }
@@ -225,7 +201,10 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
       return;
     }
 
-    await requestDeviceBoundOtp('email', regEmail);
+    const emailSent = await requestDeviceBoundOtp('email', regEmail);
+    if (!emailSent) {
+      await requestDeviceBoundOtp('phone', regPhone);
+    }
   };
 
   const handleOtpInput = (idx: number, raw: string) => {
@@ -333,52 +312,31 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
     setOtpError(null);
 
     try {
-      if (challengeToken) {
-        const response = await fetch('/api/verify-otp', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            otp: code,
-            target,
-            channel: otpChannel,
-            deviceId,
-            challengeToken,
-          }),
-        });
-        const data = await response.json();
-        if (!response.ok) {
-          setAttemptsLeft((n) => Math.max(0, n - 1));
-          setOtpError(data.error || 'Verification failed.');
-          setOtpSuccess(false);
-          return;
-        }
-        setOtpSuccess(true);
-        completeAuthentication(data.verifiedAt || new Date().toISOString());
+      if (!challengeToken) {
+        setOtpError('Verification session missing. Please request a new OTP.');
         return;
       }
 
-      if (localChallenge) {
-        if (Date.now() > localChallenge.expiresAt) {
-          setOtpError('This code has expired. Please request a new code.');
-          return;
-        }
-        if (localChallenge.deviceId !== deviceId) {
-          setOtpError('Device mismatch blocked: this OTP is locked to another device.');
-          return;
-        }
-        const candidateHash = await sha256Hex(
-          `${code}:${localChallenge.target}:${localChallenge.channel}:${deviceId}:${localChallenge.expiresAt}`
-        );
-        if (candidateHash !== localChallenge.otpHash) {
-          setAttemptsLeft((n) => Math.max(0, n - 1));
-          setOtpError('Incorrect 6-digit verification code. Please check and try again.');
-          return;
-        }
-        setOtpSuccess(true);
-        completeAuthentication(new Date().toISOString());
-      } else {
-        setOtpError('Verification session missing. Please request a new OTP.');
+      const response = await fetch('/api/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          otp: code,
+          target,
+          channel: otpChannel,
+          deviceId,
+          challengeToken,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setAttemptsLeft((n) => Math.max(0, n - 1));
+        setOtpError(data.error || 'Verification failed.');
+        setOtpSuccess(false);
+        return;
       }
+      setOtpSuccess(true);
+      completeAuthentication(data.verifiedAt || new Date().toISOString());
     } catch {
       setOtpError('Unable to verify right now. Please try again.');
     } finally {
@@ -851,40 +809,14 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                 </span>
                 <div className="flex flex-col gap-gutter-xs">
                   <span className="text-label-lg text-light-on-primary-container dark:text-dark-on-primary-container">
-                    {deliveryMode === 'email-sent'
-                      ? 'Verification email sent'
-                      : 'Device-bound OTP generated'}
+                    {deliveryMode === 'sms-sent'
+                      ? 'Verification SMS sent'
+                      : 'Verification email sent'}
                   </span>
                   <span className="text-label-sm text-light-on-primary-container dark:text-dark-on-primary-container">
                     {formFeedback}
                   </span>
                 </div>
-              </div>
-            )}
-
-            {/* Preview OTP Banner (only shown when no external provider key is configured) */}
-            {previewOtp && deliveryMode !== 'email-sent' && (
-              <div className="p-gutter-md rounded-md bg-light-surface-container-highest dark:bg-dark-surface-container-highest border border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-gutter-sm">
-                <div className="flex flex-col">
-                  <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    {deliveryMode === 'sms-pending-provider'
-                      ? 'SMS provider not linked · This-device code'
-                      : 'Email provider not linked · This-device code'}
-                  </span>
-                  <span className="font-mono text-mono-lg text-light-primary dark:text-dark-primary tracking-widest tabular-nums">
-                    {previewOtp}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOtpDigits(previewOtp.split(''));
-                    setOtpError(null);
-                  }}
-                  className="px-gutter-md py-gutter-xs rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary text-label-sm shrink-0"
-                >
-                  Auto-fill
-                </button>
               </div>
             )}
 

@@ -9,6 +9,18 @@ body {
   touch-action: manipulation;
 }
 
+.dark body {
+  background-image:
+    radial-gradient(circle at 12% 0%, rgba(0, 212, 170, 0.1) 0%, transparent 42%),
+    radial-gradient(circle at 92% 10%, rgba(252, 76, 2, 0.08) 0%, transparent 38%);
+}
+
+body {
+  background-image:
+    radial-gradient(circle at 12% 0%, rgba(0, 137, 123, 0.06) 0%, transparent 42%),
+    radial-gradient(circle at 92% 10%, rgba(227, 68, 2, 0.05) 0%, transparent 38%);
+}
+
 .safe-top {
   padding-top: max(16px, env(safe-area-inset-top));
 }

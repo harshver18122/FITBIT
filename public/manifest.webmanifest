@@ -4,8 +4,8 @@
   "description": "Mobile & tablet fitness tracking app for Android and iOS.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0D1320",
-  "theme_color": "#0D1320",
+  "background_color": "#090C12",
+  "theme_color": "#090C12",
   "orientation": "portrait-primary",
   "categories": ["fitness", "health", "lifestyle"]
 }

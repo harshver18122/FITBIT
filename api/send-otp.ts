@@ -35,6 +35,118 @@ function generateSixDigitOtp(): string {
   return String(num).padStart(6, '0');
 }
 
+async function sendEmailOtp(
+  toEmail: string,
+  otp: string,
+  deviceLabel: string,
+  deviceFingerprint: string
+): Promise<{ sent: boolean; error?: string }> {
+  const resendApiKey = process.env.RESEND_API_KEY;
+  if (!resendApiKey) {
+    return {
+      sent: false,
+      error:
+        'Email OTP delivery is not configured yet. Add RESEND_API_KEY in Vercel Environment Variables to send verification emails.',
+    };
+  }
+
+  const resendFrom =
+    process.env.RESEND_FROM_EMAIL || 'FITMIND AI <onboarding@resend.dev>';
+
+  try {
+    const emailRes = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendApiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: resendFrom,
+        to: [toEmail],
+        subject: `Your FITMIND AI Verification Code`,
+        html: `
+          <div style="font-family:sans-serif;background:#090C12;color:#F1F5F9;padding:24px;border-radius:12px;">
+            <h2 style="margin:0 0 8px;color:#00E5B4;">FITMIND AI Security Verification</h2>
+            <p style="margin:0 0 16px;color:#94A3B8;">Enter this 6-digit verification code on the device that requested it:</p>
+            <div style="font-size:30px;font-weight:700;letter-spacing:8px;background:#111622;border:1px solid #2A364F;padding:16px;border-radius:10px;text-align:center;color:#FFFFFF;">${otp}</div>
+            <p style="margin:16px 0 4px;font-size:12px;color:#94A3B8;">Bound Device: <strong>${deviceLabel}</strong> (${deviceFingerprint})</p>
+            <p style="margin:0;font-size:12px;color:#64748B;">Expires in 5 minutes. Never share this OTP. Codes entered on any other device will be rejected.</p>
+          </div>
+        `,
+      }),
+    });
+
+    if (!emailRes.ok) {
+      return {
+        sent: false,
+        error: 'Unable to send verification email right now. Please try again later.',
+      };
+    }
+
+    return { sent: true };
+  } catch {
+    return {
+      sent: false,
+      error: 'Unable to reach email service right now. Please try again later.',
+    };
+  }
+}
+
+async function sendSmsOtp(
+  rawPhone: string,
+  otp: string,
+  deviceFingerprint: string
+): Promise<{ sent: boolean; error?: string }> {
+  const digits = rawPhone.replace(/\D/g, '');
+  const e164 = digits.startsWith('91') && digits.length === 12 ? `+${digits}` : `+91${digits}`;
+
+  const twilioSid = process.env.TWILIO_ACCOUNT_SID;
+  const twilioToken = process.env.TWILIO_AUTH_TOKEN;
+  const twilioFrom = process.env.TWILIO_PHONE_NUMBER;
+
+  if (twilioSid && twilioToken && twilioFrom) {
+    try {
+      const authHeader = Buffer.from(`${twilioSid}:${twilioToken}`).toString('base64');
+      const formBody = new URLSearchParams({
+        To: e164,
+        From: twilioFrom,
+        Body: `Your FITMIND AI verification code is ${otp}. Valid for 5 min on device ${deviceFingerprint}. Do not share.`,
+      });
+
+      const smsRes = await fetch(
+        `https://api.twilio.com/2010-04-01/Accounts/${twilioSid}/Messages.json`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Basic ${authHeader}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: formBody.toString(),
+        }
+      );
+
+      if (!smsRes.ok) {
+        return {
+          sent: false,
+          error: 'Unable to deliver SMS OTP right now. Please check the number or try Email OTP.',
+        };
+      }
+      return { sent: true };
+    } catch {
+      return {
+        sent: false,
+        error: 'Unable to reach SMS service right now. Please try again later.',
+      };
+    }
+  }
+
+  return {
+    sent: false,
+    error:
+      'SMS OTP delivery is not configured yet. Add TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_PHONE_NUMBER in Vercel Environment Variables.',
+  };
+}
+
 export default async function handler(req: VercelReq, res: VercelRes) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -69,6 +181,20 @@ export default async function handler(req: VercelReq, res: VercelRes) {
   const otp = generateSixDigitOtp();
   const expiresAt = Date.now() + OTP_TTL_MS;
   const nonce = crypto.randomBytes(12).toString('hex');
+  const deviceFingerprint = `DEV-${deviceId.slice(0, 4).toUpperCase()}-${deviceId.slice(-4).toUpperCase()}`;
+
+  // Deliver OTP directly via configured backend provider (NEVER return OTP in JSON)
+  const delivery =
+    channel === 'email'
+      ? await sendEmailOtp(target, otp, deviceLabel, deviceFingerprint)
+      : await sendSmsOtp(target, otp, deviceFingerprint);
+
+  if (!delivery.sent) {
+    return res.status(503).json({
+      ok: false,
+      error: delivery.error || 'OTP delivery service unavailable.',
+    });
+  }
 
   // Bind the OTP hash strictly to target + channel + deviceId + expiresAt + nonce
   const otpHash = hmac(`${otp}:${target}:${channel}:${deviceId}:${expiresAt}:${nonce}`);
@@ -78,63 +204,16 @@ export default async function handler(req: VercelReq, res: VercelRes) {
   const signature = hmac(payload);
   const challengeToken = `${payload}.${signature}`;
 
-  // Optional real Email delivery via Resend when RESEND_API_KEY is configured
-  let deliveryMode: 'email-sent' | 'sms-pending-provider' | 'dev-preview' = 'dev-preview';
-  let deliveryNote = '';
-
-  const resendApiKey = process.env.RESEND_API_KEY;
-  const resendFrom = process.env.RESEND_FROM_EMAIL || 'FITMIND AI <onboarding@resend.dev>';
-
-  if (channel === 'email' && resendApiKey) {
-    try {
-      const emailRes = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${resendApiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: resendFrom,
-          to: [target],
-          subject: `FITMIND AI Verification Code: ${otp}`,
-          html: `
-            <div style="font-family:sans-serif;background:#0D1320;color:#DDE2F5;padding:24px;border-radius:12px;">
-              <h2 style="margin:0 0 8px;color:#38BDF8;">FITMIND AI Security Verification</h2>
-              <p style="margin:0 0 16px;color:#BDC8D1;">Use this one-time verification code only on the device that requested it:</p>
-              <div style="font-size:28px;font-weight:700;letter-spacing:6px;background:#161B29;padding:16px;border-radius:8px;text-align:center;color:#FFFFFF;">${otp}</div>
-              <p style="margin:16px 0 4px;font-size:12px;color:#87929A;">Bound Device: <strong>${deviceLabel}</strong> (${deviceId.slice(0, 8).toUpperCase()})</p>
-              <p style="margin:0;font-size:12px;color:#87929A;">Expires in 5 minutes. Codes entered on any other device will be rejected.</p>
-            </div>
-          `,
-        }),
-      });
-
-      if (emailRes.ok) {
-        deliveryMode = 'email-sent';
-        deliveryNote = `Verification email sent to ${target}. Valid only on ${deviceLabel}.`;
-      } else {
-        deliveryNote = `Email provider returned an error; preview code generated for this device only.`;
-      }
-    } catch {
-      deliveryNote = `Unable to reach email provider; preview code generated for this device only.`;
-    }
-  } else if (channel === 'email') {
-    deliveryMode = 'dev-preview';
-    deliveryNote = `No RESEND_API_KEY configured on Vercel yet. Secure device-bound code generated locally for ${deviceLabel}.`;
-  } else {
-    deliveryMode = 'sms-pending-provider';
-    deliveryNote = `No SMS gateway configured yet. Secure device-bound code generated for ${deviceLabel}.`;
-  }
-
   return res.status(200).json({
     ok: true,
     challengeToken,
     expiresAt,
     ttlSeconds: Math.floor(OTP_TTL_MS / 1000),
-    deviceFingerprint: `DEV-${deviceId.slice(0, 4).toUpperCase()}-${deviceId.slice(-4).toUpperCase()}`,
-    deliveryMode,
-    deliveryNote,
-    // Only expose previewOtp when no external provider actually delivered it
-    ...(deliveryMode !== 'email-sent' ? { previewOtp: otp } : {}),
+    deviceFingerprint,
+    deliveryMode: channel === 'email' ? 'email-sent' : 'sms-sent',
+    deliveryNote:
+      channel === 'email'
+        ? `Verification code sent to ${target}. Valid for 5 minutes on ${deviceLabel}.`
+        : `Verification code sent via SMS to +91 ${target.replace(/\D/g, '')}. Valid for 5 minutes on ${deviceLabel}.`,
   });
 }
