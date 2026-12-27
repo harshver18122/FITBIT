@@ -1,4 +1,11 @@
-import crypto from 'node:crypto';
+import {
+  hmac,
+  makeChallengeKey,
+  markOtpVerified,
+  recordFailedVerifyAttempt,
+  safeEqual,
+  validateAndConsumeOtpAttempt,
+} from './_otpStore.js';
 
 interface VercelReq {
   method?: string;
@@ -17,25 +24,6 @@ interface VercelRes {
   setHeader: (name: string, value: string) => void;
 }
 
-const SECRET =
-  process.env.OTP_SECRET ||
-  process.env.AUTH_SECRET ||
-  crypto
-    .createHash('sha256')
-    .update(process.env.VERCEL_PROJECT_ID || 'fitmind-ai-device-otp-secret')
-    .digest('hex');
-
-function hmac(value: string): string {
-  return crypto.createHmac('sha256', SECRET).update(value).digest('hex');
-}
-
-function safeEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-}
-
 export default async function handler(req: VercelReq, res: VercelRes) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -44,7 +32,13 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
+  let body: NonNullable<VercelReq['body']> = {};
+  try {
+    body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
+  } catch {
+    return res.status(400).json({ error: 'Invalid JSON request body.' });
+  }
+
   const otp = String(body.otp || '').replace(/\D/g, '');
   const channel = body.channel === 'email' ? 'email' : 'phone';
   const target = String(body.target || '').trim().toLowerCase();
@@ -102,19 +96,34 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     });
   }
 
+  const challengeKey = makeChallengeKey(channel, decoded.target, decoded.deviceId);
+  const storeCheck = validateAndConsumeOtpAttempt(challengeKey, decoded.nonce);
+  if ('status' in storeCheck) {
+    return res.status(storeCheck.status).json({ error: storeCheck.error });
+  }
+
   const expectedOtpHash = hmac(
     `${otp}:${decoded.target}:${decoded.channel}:${decoded.deviceId}:${decoded.expiresAt}:${decoded.nonce}`
   );
 
   if (!safeEqual(decoded.otpHash, expectedOtpHash)) {
+    const remaining = recordFailedVerifyAttempt(challengeKey, decoded.nonce);
     return res.status(401).json({
-      error: 'Incorrect 6-digit verification code. Please check and try again.',
+      error:
+        remaining > 0
+          ? `Incorrect 6-digit verification code. ${remaining} attempt${remaining === 1 ? '' : 's'} left.`
+          : 'Incorrect verification code. Maximum attempts reached — please request a new OTP.',
+      attemptsRemaining: remaining,
     });
   }
+
+  markOtpVerified(challengeKey, decoded.nonce);
 
   return res.status(200).json({
     ok: true,
     verifiedAt: new Date().toISOString(),
+    emailVerified: channel === 'email',
+    phoneVerified: channel === 'phone',
     deviceFingerprint: `DEV-${deviceId.slice(0, 4).toUpperCase()}-${deviceId.slice(-4).toUpperCase()}`,
   });
 }

@@ -10,6 +10,8 @@ export interface AuthUser {
   phone: string;
   email: string;
   optInReminders: boolean;
+  emailVerified?: boolean;
+  phoneVerified?: boolean;
   deviceId: string;
   deviceFingerprint: string;
   deviceLabel: string;
@@ -20,7 +22,8 @@ interface LoginRegisterViewProps {
   onAuthenticated: (user: AuthUser) => void;
 }
 
-const MAX_VERIFY_ATTEMPTS = 3;
+const MAX_VERIFY_ATTEMPTS = 5;
+const RESEND_COOLDOWN_SEC = 60;
 
 export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
   onAuthenticated,
@@ -66,6 +69,7 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
   const [otpChannel, setOtpChannel] = useState<'phone' | 'email'>('email');
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [otpSecondsLeft, setOtpSecondsLeft] = useState(300);
+  const [resendCooldownSec, setResendCooldownSec] = useState(0);
   const [otpError, setOtpError] = useState<string | null>(null);
   const [otpSuccess, setOtpSuccess] = useState(false);
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
@@ -77,6 +81,14 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
     }, 1000);
     return () => window.clearInterval(id);
   }, [step, otpSecondsLeft]);
+
+  useEffect(() => {
+    if (resendCooldownSec <= 0) return;
+    const id = window.setInterval(() => {
+      setResendCooldownSec((s) => Math.max(0, s - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [resendCooldownSec]);
 
   const toggleDarkMode = () => {
     const nextDark = document.documentElement.classList.toggle('dark');
@@ -122,20 +134,25 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
           channel,
           deviceId,
           deviceLabel,
+          name: authMode === 'register' ? regName.trim() : undefined,
         }),
       });
 
       const contentType = response.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
         setFormError(
-          'OTP verification service is unavailable in this environment. Deploy on Vercel with RESEND_API_KEY and Twilio credentials.'
+          'OTP verification service is unavailable in this environment. Deploy on Vercel with RESEND_API_KEY configured.'
         );
         return false;
       }
 
       const data = await response.json();
       if (!response.ok) {
+        if (typeof data.retryAfterSeconds === 'number' && data.retryAfterSeconds > 0) {
+          setResendCooldownSec(data.retryAfterSeconds);
+        }
         setFormError(data.error || 'Could not send verification code.');
+        setOtpError(data.error || 'Could not send verification code.');
         return false;
       }
 
@@ -147,6 +164,7 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
       );
       setOtpChannel(channel);
       setOtpSecondsLeft(data.ttlSeconds || 300);
+      setResendCooldownSec(data.resendCooldownSeconds || RESEND_COOLDOWN_SEC);
       setStep('otp');
       return true;
     } catch {
@@ -201,10 +219,7 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
       return;
     }
 
-    const emailSent = await requestDeviceBoundOtp('email', regEmail);
-    if (!emailSent) {
-      await requestDeviceBoundOtp('phone', regPhone);
-    }
+    await requestDeviceBoundOtp('email', regEmail);
   };
 
   const handleOtpInput = (idx: number, raw: string) => {
@@ -251,7 +266,10 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
     await requestDeviceBoundOtp(channel, rawTarget);
   };
 
-  const completeAuthentication = (verifiedAt: string) => {
+  const completeAuthentication = (
+    verifiedAt: string,
+    flags: { emailVerified?: boolean; phoneVerified?: boolean } = {}
+  ) => {
     const finalPhone =
       authMode === 'register'
         ? regPhone.replace(/\D/g, '')
@@ -277,6 +295,8 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
         phone: finalPhone,
         email: finalEmail,
         optInReminders: authMode === 'register' ? optInReminders : workoutReminders,
+        emailVerified: flags.emailVerified ?? otpChannel === 'email',
+        phoneVerified: flags.phoneVerified ?? otpChannel === 'phone',
         deviceId,
         deviceFingerprint,
         deviceLabel,
@@ -330,13 +350,20 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
       });
       const data = await response.json();
       if (!response.ok) {
-        setAttemptsLeft((n) => Math.max(0, n - 1));
+        if (typeof data.attemptsRemaining === 'number') {
+          setAttemptsLeft(data.attemptsRemaining);
+        } else {
+          setAttemptsLeft((n) => Math.max(0, n - 1));
+        }
         setOtpError(data.error || 'Verification failed.');
         setOtpSuccess(false);
         return;
       }
       setOtpSuccess(true);
-      completeAuthentication(data.verifiedAt || new Date().toISOString());
+      completeAuthentication(data.verifiedAt || new Date().toISOString(), {
+        emailVerified: Boolean(data.emailVerified),
+        phoneVerified: Boolean(data.phoneVerified),
+      });
     } catch {
       setOtpError('Unable to verify right now. Please try again.');
     } finally {
@@ -979,7 +1006,7 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                 <div className="flex items-center justify-between pt-gutter-xs">
                   <button
                     type="button"
-                    disabled={isSending}
+                    disabled={isSending || resendCooldownSec > 0}
                     onClick={() =>
                       requestDeviceBoundOtp(
                         otpChannel,
@@ -988,7 +1015,11 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                     }
                     className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary hover:dark:text-dark-primary transition-colors duration-state-change disabled:opacity-50"
                   >
-                    {isSending ? 'Sending...' : 'Resend code'}
+                    {isSending
+                      ? 'Sending...'
+                      : resendCooldownSec > 0
+                      ? `Resend OTP in ${resendCooldownSec}s`
+                      : 'Resend OTP'}
                   </button>
                   <button
                     type="button"
