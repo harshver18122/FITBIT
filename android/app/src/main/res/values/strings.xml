@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">FITMIND AI</string>
+    <string name="title_activity_main">FITMIND AI</string>
+    <string name="package_name">com.fitmindai.fitbit</string>
+    <string name="custom_url_scheme">com.fitmindai.fitbit</string>
+</resources>
