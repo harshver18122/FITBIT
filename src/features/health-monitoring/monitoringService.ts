@@ -1,7 +1,7 @@
-import { SOURCE_PRIORITY } from './types.ts';
 import type {
   ActivityType,
   DailyHealthSummary,
+  DataSource,
   NormalizedHealthEvent,
   PassiveMovementSegment,
   RawHealthEvent,
@@ -12,6 +12,12 @@ import type {
   WeeklyHealthTrends,
   WorkoutSegment,
 } from './types.ts';
+
+const SOURCE_PRIORITY: Record<DataSource, number> = {
+  wearable: 3,
+  phone_sensor: 2,
+  manual: 1,
+};
 
 const DEFAULT_WEIGHT_KG = 70;
 const DEFAULT_HEIGHT_CM = 170;
