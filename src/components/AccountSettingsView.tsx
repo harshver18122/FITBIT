@@ -382,9 +382,8 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
           Privacy &amp; Data
         </h2>
         <a
-          href="https://github.com/harshver18122/FITBIT/releases/latest/download/FITMIND-AI.apk"
-          target="_blank"
-          rel="noopener noreferrer"
+          href="/downloads/FITMIND-AI.apk"
+          download="FITMIND-AI.apk"
           className="p-gutter-lg rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-primary dark:border-dark-primary flex items-center justify-between gap-gutter-md text-left hover:bg-light-surface-container hover:dark:bg-dark-surface-container transition-colors duration-state-change"
         >
           <div className="flex flex-col gap-gutter-xs">
@@ -392,7 +391,7 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
               Download Android APK
             </span>
             <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Install FITMIND AI on any Android phone or tablet
+              Direct download from fitbit-black.vercel.app
             </span>
           </div>
           <span className="material-symbols-outlined text-light-primary dark:text-dark-primary" aria-hidden="true">

@@ -15,6 +15,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -45,8 +47,23 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Prepare APK filename
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk FITMIND-AI.apk
+      - name: Prepare APK for Vercel direct download & release
+        run: |
+          mkdir -p public/downloads
+          cp android/app/build/outputs/apk/debug/app-debug.apk FITMIND-AI.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk public/downloads/FITMIND-AI.apk
+
+      - name: Commit APK to public/downloads for Vercel hosting
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/downloads/FITMIND-AI.apk
+          if git diff --cached --quiet; then
+            echo "APK unchanged, skipping commit."
+          else
+            git commit -m "chore: publish latest FITMIND-AI.apk for direct download [skip ci]"
+            git push origin HEAD:main
+          fi
 
       - name: Upload APK as GitHub Actions Artifact
         uses: actions/upload-artifact@v4
@@ -62,7 +79,6 @@ jobs:
           name: FITMIND AI — Android APK (Latest)
           body: |
             Direct installable Android APK for phones and tablets.
-            - Download `FITMIND-AI.apk` below.
-            - Open the file on your Android phone/tablet and allow "Install unknown apps" if prompted.
+            - Direct link: https://fitbit-black.vercel.app/downloads/FITMIND-AI.apk
           files: FITMIND-AI.apk
           make_latest: true
