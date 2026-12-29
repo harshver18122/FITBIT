@@ -11,7 +11,7 @@ export interface AuthUser {
   email: string;
   optInReminders: boolean;
   emailVerified?: boolean;
-  phoneVerified?: boolean;
+  authProvider?: 'email-otp' | 'google';
   deviceId: string;
   deviceFingerprint: string;
   deviceLabel: string;
@@ -24,12 +24,49 @@ interface LoginRegisterViewProps {
 
 const MAX_VERIFY_ATTEMPTS = 5;
 const RESEND_COOLDOWN_SEC = 60;
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        id?: {
+          initialize: (config: {
+            client_id: string;
+            callback: (response: { credential?: string }) => void;
+          }) => void;
+          renderButton: (
+            parent: HTMLElement,
+            options: Record<string, unknown>
+          ) => void;
+          prompt: () => void;
+        };
+      };
+    };
+  }
+}
+
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  try {
+    const part = token.split('.')[1];
+    if (!part) return null;
+    const base64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const json = decodeURIComponent(
+      atob(base64)
+        .split('')
+        .map((c) => `%${`00${c.charCodeAt(0).toString(16)}`.slice(-2)}`)
+        .join('')
+    );
+    return JSON.parse(json) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
 
 export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
   onAuthenticated,
 }) => {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
-  const [loginMethod, setLoginMethod] = useState<'phone' | 'email'>('email');
   const [step, setStep] = useState<'auth' | 'otp'>('auth');
 
   // Device security identity bound to this browser/device
@@ -37,12 +74,10 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
   const [deviceLabel] = useState(() => getDeviceLabel());
   const deviceFingerprint = getShortDeviceFingerprint(deviceId);
 
-  // Form fields
-  const [loginPhone, setLoginPhone] = useState('');
+  // Form fields (Email only — phone removed)
   const [loginEmail, setLoginEmail] = useState('');
   const [regName, setRegName] = useState('');
   const [regEmail, setRegEmail] = useState('');
-  const [regPhone, setRegPhone] = useState('');
   const [ageConsent, setAgeConsent] = useState(true);
   const [optInReminders, setOptInReminders] = useState(false);
 
@@ -54,8 +89,11 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
 
   // Server-signed device-bound challenge (OTP is never stored or exposed on the client)
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
-  const [deliveryMode, setDeliveryMode] = useState<'email-sent' | 'sms-sent' | null>(null);
   const [attemptsLeft, setAttemptsLeft] = useState(MAX_VERIFY_ATTEMPTS);
+
+  // Google Sign-In container ref
+  const googleBtnRef = useRef<HTMLDivElement | null>(null);
+  const [googleReady, setGoogleReady] = useState(false);
 
   // Quick Settings Drawer
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -66,7 +104,6 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
   const [weeklyAiReport, setWeeklyAiReport] = useState(false);
 
   // OTP Step state
-  const [otpChannel, setOtpChannel] = useState<'phone' | 'email'>('email');
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [otpSecondsLeft, setOtpSecondsLeft] = useState(300);
   const [resendCooldownSec, setResendCooldownSec] = useState(0);
@@ -90,15 +127,71 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
     return () => window.clearInterval(id);
   }, [resendCooldownSec]);
 
+  // Initialize Google Identity Services only when VITE_GOOGLE_CLIENT_ID is configured
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID || step !== 'auth') return;
+
+    const initGoogle = () => {
+      if (!window.google?.accounts?.id || !googleBtnRef.current) return;
+      window.google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: (response) => {
+          if (!response.credential) {
+            setFormError('Google sign-in failed. Please try again.');
+            return;
+          }
+          const payload = decodeJwtPayload(response.credential);
+          const email = String(payload?.email || '').trim().toLowerCase();
+          const name = String(payload?.name || email.split('@')[0] || 'FITMIND Athlete');
+          if (!email) {
+            setFormError('Could not retrieve email from Google account.');
+            return;
+          }
+          onAuthenticated({
+            name,
+            phone: '',
+            email,
+            optInReminders: authMode === 'register' ? optInReminders : workoutReminders,
+            emailVerified: true,
+            authProvider: 'google',
+            deviceId,
+            deviceFingerprint,
+            deviceLabel,
+            verifiedAt: new Date().toISOString(),
+          });
+        },
+      });
+      googleBtnRef.current.innerHTML = '';
+      window.google.accounts.id.renderButton(googleBtnRef.current, {
+        theme: isDark ? 'filled_black' : 'outline',
+        size: 'large',
+        shape: 'pill',
+        text: authMode === 'register' ? 'signup_with' : 'continue_with',
+        width: 340,
+      });
+      setGoogleReady(true);
+    };
+
+    if (window.google?.accounts?.id) {
+      initGoogle();
+      return;
+    }
+
+    const scriptId = 'google-identity-services';
+    if (!document.getElementById(scriptId)) {
+      const script = document.createElement('script');
+      script.id = scriptId;
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.defer = true;
+      script.onload = initGoogle;
+      document.head.appendChild(script);
+    }
+  }, [GOOGLE_CLIENT_ID, step, authMode, isDark, optInReminders, workoutReminders, deviceId, deviceFingerprint, deviceLabel, onAuthenticated]);
+
   const toggleDarkMode = () => {
     const nextDark = document.documentElement.classList.toggle('dark');
     setIsDark(nextDark);
-  };
-
-  const formatPhoneDisplay = (digits: string) => {
-    const clean = digits.replace(/\D/g, '').slice(0, 10);
-    if (clean.length <= 5) return clean;
-    return `${clean.slice(0, 5)} ${clean.slice(5)}`;
   };
 
   const formatCountdown = (seconds: number) => {
@@ -107,17 +200,10 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   };
 
-  const activePhone =
-    authMode === 'register' && regPhone ? regPhone : loginPhone;
-  const activeEmail =
-    authMode === 'register' && regEmail ? regEmail : loginEmail;
+  const activeEmail = (authMode === 'register' ? regEmail : loginEmail).trim().toLowerCase();
 
-  const requestDeviceBoundOtp = async (channel: 'phone' | 'email', rawTarget: string) => {
-    const target =
-      channel === 'email'
-        ? rawTarget.trim().toLowerCase()
-        : rawTarget.replace(/\D/g, '');
-
+  const requestEmailOtp = async (rawEmail: string) => {
+    const target = rawEmail.trim().toLowerCase();
     setIsSending(true);
     setFormError(null);
     setOtpError(null);
@@ -131,7 +217,7 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           target,
-          channel,
+          channel: 'email',
           deviceId,
           deviceLabel,
           name: authMode === 'register' ? regName.trim() : undefined,
@@ -141,7 +227,7 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
       const contentType = response.headers.get('content-type') || '';
       if (!contentType.includes('application/json')) {
         setFormError(
-          'OTP verification service is unavailable in this environment. Deploy on Vercel with RESEND_API_KEY configured.'
+          'Email OTP verification service is unavailable in this environment. Deploy on Vercel with RESEND_API_KEY configured.'
         );
         return false;
       }
@@ -151,18 +237,16 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
         if (typeof data.retryAfterSeconds === 'number' && data.retryAfterSeconds > 0) {
           setResendCooldownSec(data.retryAfterSeconds);
         }
-        setFormError(data.error || 'Could not send verification code.');
-        setOtpError(data.error || 'Could not send verification code.');
+        setFormError(data.error || 'Could not send verification email.');
+        setOtpError(data.error || 'Could not send verification email.');
         return false;
       }
 
       setChallengeToken(data.challengeToken);
-      setDeliveryMode(data.deliveryMode === 'sms-sent' ? 'sms-sent' : 'email-sent');
       setFormFeedback(
         data.deliveryNote ||
-          `6-digit OTP sent to your ${channel === 'email' ? 'email' : 'mobile number'}. Valid only on ${deviceLabel} (${deviceFingerprint}).`
+          `6-digit OTP sent to ${target}. Valid for 5 minutes on ${deviceLabel} (${deviceFingerprint}).`
       );
-      setOtpChannel(channel);
       setOtpSecondsLeft(data.ttlSeconds || 300);
       setResendCooldownSec(data.resendCooldownSeconds || RESEND_COOLDOWN_SEC);
       setStep('otp');
@@ -180,26 +264,16 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-
-    if (loginMethod === 'phone' && loginPhone.replace(/\D/g, '').length < 10) {
-      setFormError('Enter a valid 10-digit +91 mobile number.');
-      return;
-    }
-    if (loginMethod === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(loginEmail.trim())) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(loginEmail.trim())) {
       setFormError('Enter a valid email address.');
       return;
     }
-
-    await requestDeviceBoundOtp(
-      loginMethod,
-      loginMethod === 'email' ? loginEmail : loginPhone
-    );
+    await requestEmailOtp(loginEmail);
   };
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-
     if (!regName.trim()) {
       setFormError('Please enter your full name.');
       return;
@@ -208,18 +282,19 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
       setFormError('Please enter a valid email address.');
       return;
     }
-    if (regPhone.replace(/\D/g, '').length < 10) {
-      setFormError('Please enter a valid 10-digit +91 mobile number.');
-      return;
-    }
     if (!ageConsent) {
       setFormError(
         'Please confirm you are 18+ years old and agree to the Privacy Policy & Terms.'
       );
       return;
     }
+    await requestEmailOtp(regEmail);
+  };
 
-    await requestDeviceBoundOtp('email', regEmail);
+  const handleGoogleFallbackClick = () => {
+    setFormError(
+      'Google Sign-In is not configured yet. Add VITE_GOOGLE_CLIENT_ID in Vercel Environment Variables to enable Continue with Google.'
+    );
   };
 
   const handleOtpInput = (idx: number, raw: string) => {
@@ -252,69 +327,16 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
     otpRefs.current[Math.min(5, pasted.length - 1)]?.focus();
   };
 
-  const handleSwitchOtpChannel = async (channel: 'phone' | 'email') => {
-    if (channel === otpChannel) return;
-    const rawTarget = channel === 'email' ? activeEmail : activePhone;
-    if (channel === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawTarget.trim())) {
-      setOtpError('Enter a valid email address first to switch to Email OTP.');
-      return;
-    }
-    if (channel === 'phone' && rawTarget.replace(/\D/g, '').length < 10) {
-      setOtpError('Enter a valid 10-digit +91 mobile number first to switch to Phone OTP.');
-      return;
-    }
-    await requestDeviceBoundOtp(channel, rawTarget);
-  };
-
-  const completeAuthentication = (
-    verifiedAt: string,
-    flags: { emailVerified?: boolean; phoneVerified?: boolean } = {}
-  ) => {
-    const finalPhone =
-      authMode === 'register'
-        ? regPhone.replace(/\D/g, '')
-        : loginMethod === 'phone' || otpChannel === 'phone'
-        ? activePhone.replace(/\D/g, '')
-        : '';
-    const finalEmail =
-      authMode === 'register'
-        ? regEmail.trim().toLowerCase()
-        : loginMethod === 'email' || otpChannel === 'email'
-        ? activeEmail.trim().toLowerCase()
-        : '';
-    const finalName =
-      authMode === 'register' && regName.trim()
-        ? regName.trim()
-        : finalEmail
-        ? finalEmail.split('@')[0]
-        : 'FITMIND Athlete';
-
-    window.setTimeout(() => {
-      onAuthenticated({
-        name: finalName,
-        phone: finalPhone,
-        email: finalEmail,
-        optInReminders: authMode === 'register' ? optInReminders : workoutReminders,
-        emailVerified: flags.emailVerified ?? otpChannel === 'email',
-        phoneVerified: flags.phoneVerified ?? otpChannel === 'phone',
-        deviceId,
-        deviceFingerprint,
-        deviceLabel,
-        verifiedAt,
-      });
-    }, 450);
-  };
-
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     const code = otpDigits.join('');
 
     if (attemptsLeft <= 0) {
-      setOtpError('Maximum attempts reached. Request a new device-bound OTP.');
+      setOtpError('Maximum attempts reached. Request a new email OTP.');
       return;
     }
     if (otpSecondsLeft <= 0) {
-      setOtpError('This verification code has expired. Tap Resend code.');
+      setOtpError('This verification code has expired. Tap Resend OTP.');
       return;
     }
     if (code.length < 6) {
@@ -322,11 +344,6 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
       setOtpSuccess(false);
       return;
     }
-
-    const target =
-      otpChannel === 'email'
-        ? activeEmail.trim().toLowerCase()
-        : activePhone.replace(/\D/g, '');
 
     setIsVerifying(true);
     setOtpError(null);
@@ -342,8 +359,8 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           otp: code,
-          target,
-          channel: otpChannel,
+          target: activeEmail,
+          channel: 'email',
           deviceId,
           challengeToken,
         }),
@@ -360,10 +377,26 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
         return;
       }
       setOtpSuccess(true);
-      completeAuthentication(data.verifiedAt || new Date().toISOString(), {
-        emailVerified: Boolean(data.emailVerified),
-        phoneVerified: Boolean(data.phoneVerified),
-      });
+
+      const finalName =
+        authMode === 'register' && regName.trim()
+          ? regName.trim()
+          : activeEmail.split('@')[0] || 'FITMIND Athlete';
+
+      window.setTimeout(() => {
+        onAuthenticated({
+          name: finalName,
+          phone: '',
+          email: activeEmail,
+          optInReminders: authMode === 'register' ? optInReminders : workoutReminders,
+          emailVerified: true,
+          authProvider: 'email-otp',
+          deviceId,
+          deviceFingerprint,
+          deviceLabel,
+          verifiedAt: data.verifiedAt || new Date().toISOString(),
+        });
+      }, 450);
     } catch {
       setOtpError('Unable to verify right now. Please try again.');
     } finally {
@@ -379,15 +412,12 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
           <div className="flex items-center gap-gutter-sm">
             <button
               id="open-settings-btn"
-              data-component-id="button-icon"
-              data-component-type="button"
-              data-component-variant="icon"
               type="button"
               aria-label="Open settings"
               aria-expanded={drawerOpen}
               aria-controls="settings-drawer"
               onClick={() => setDrawerOpen(true)}
-              className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface transition-colors duration-state-change ease-state-change hover:bg-light-surface-container-high hover:dark:bg-dark-surface-container-high focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-light-primary focus-visible:dark:outline-dark-primary"
+              className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface transition-colors duration-state-change hover:bg-light-surface-container-high hover:dark:bg-dark-surface-container-high"
             >
               <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                 settings
@@ -422,7 +452,6 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
         </header>
 
         {step === 'auth' ? (
-          /* Main Auth Content (Login & Register) */
           <main className="flex flex-col gap-gutter-xl flex-1">
             {/* Hero Copy */}
             <section className="flex flex-col gap-gutter-xs">
@@ -436,11 +465,11 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                 Train smarter. Track Indian meals.
               </h1>
               <p className="text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">
-                Sign in or create your account with device-bound Email &amp; +91 OTP verification.
+                Sign in or create your account using your verified Email ID or Google account.
               </p>
             </section>
 
-            {/* Security Firm Device-Binding Strip */}
+            {/* Device-Binding Security Badge */}
             <section
               aria-label="Device security binding"
               className="p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-between gap-gutter-sm"
@@ -457,7 +486,7 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                     Device-Bound Security
                   </span>
                   <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    {deviceLabel} · OTP locked to this device
+                    {deviceLabel} · Verification locked to this device
                   </span>
                 </div>
               </div>
@@ -467,12 +496,7 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
             </section>
 
             {/* Auth Mode Tabs: Sign In / Register */}
-            <section
-              data-component-id="tabs-horizontal"
-              data-component-type="tabs"
-              data-component-variant="horizontal"
-              className="flex flex-col gap-gutter-lg"
-            >
+            <section className="flex flex-col gap-gutter-lg">
               <div
                 role="tablist"
                 aria-label="Authentication mode"
@@ -493,7 +517,7 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                       : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface hover:dark:text-dark-on-surface'
                   }`}
                 >
-                  <span>Sign In</span>
+                  Sign In
                 </button>
                 <button
                   role="tab"
@@ -510,115 +534,39 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                       : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface hover:dark:text-dark-on-surface'
                   }`}
                 >
-                  <span>Register</span>
+                  Register
                 </button>
               </div>
 
               {authMode === 'login' ? (
-                /* PANEL 1: SIGN IN */
                 <div role="tabpanel" id="panel-login" aria-labelledby="tab-login" className="flex flex-col gap-gutter-lg">
-                  {/* Channel Switcher: Email OTP vs Phone OTP */}
-                  <div
-                    className="grid grid-cols-2 gap-gutter-sm p-gutter-xs rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant"
-                    role="group"
-                    aria-label="Sign in method"
-                  >
-                    <button
-                      id="login-method-email"
-                      type="button"
-                      aria-pressed={loginMethod === 'email'}
-                      onClick={() => {
-                        setLoginMethod('email');
-                        setFormError(null);
-                      }}
-                      className={`inline-flex items-center justify-center gap-gutter-xs min-h-[36px] rounded-sm text-label-sm transition-colors duration-state-change ${
-                        loginMethod === 'email'
-                          ? 'bg-light-surface-container-highest dark:bg-dark-surface-container-highest text-light-primary dark:text-dark-primary'
-                          : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface hover:dark:text-dark-on-surface'
-                      }`}
-                    >
-                      <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
-                        mail
-                      </span>
-                      <span>Email &amp; OTP</span>
-                    </button>
-                    <button
-                      id="login-method-phone"
-                      type="button"
-                      aria-pressed={loginMethod === 'phone'}
-                      onClick={() => {
-                        setLoginMethod('phone');
-                        setFormError(null);
-                      }}
-                      className={`inline-flex items-center justify-center gap-gutter-xs min-h-[36px] rounded-sm text-label-sm transition-colors duration-state-change ${
-                        loginMethod === 'phone'
-                          ? 'bg-light-surface-container-highest dark:bg-dark-surface-container-highest text-light-primary dark:text-dark-primary'
-                          : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface hover:dark:text-dark-on-surface'
-                      }`}
-                    >
-                      <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
-                        smartphone
-                      </span>
-                      <span>+91 Phone OTP</span>
-                    </button>
-                  </div>
-
                   <form id="login-form" className="flex flex-col gap-gutter-lg" onSubmit={handleLoginSubmit} noValidate>
-                    {loginMethod === 'phone' ? (
-                      <div className="flex flex-col gap-gutter-xs">
-                        <label htmlFor="login-phone" className="flex flex-col gap-gutter-xs w-full">
-                          <span className="text-label-lg text-light-on-surface dark:text-dark-on-surface">
-                            Mobile number
-                          </span>
-                          <div className="flex items-center rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant focus-within:border-light-primary focus-within:dark:border-dark-primary focus-within:ring-1 focus-within:ring-light-primary focus-within:dark:ring-dark-primary transition-colors duration-state-change">
-                            <span className="px-gutter-md py-gutter-md font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface border-r border-light-outline-variant dark:border-dark-outline-variant tabular-nums">
-                              +91
-                            </span>
-                            <input
-                              id="login-phone"
-                              type="tel"
-                              inputMode="numeric"
-                              maxLength={10}
-                              placeholder="Enter 10-digit number"
-                              value={loginPhone}
-                              onChange={(e) => setLoginPhone(e.target.value.replace(/\D/g, ''))}
-                              className="w-full min-h-[48px] px-gutter-md py-gutter-md bg-transparent border-0 font-mono text-body-lg text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant placeholder:dark:text-dark-on-surface-variant focus:ring-0 focus:outline-none tabular-nums"
-                            />
-                          </div>
-                          <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                            Generates a 6-digit OTP locked to {deviceFingerprint}.
-                          </span>
-                        </label>
+                    <label className="flex flex-col gap-gutter-xs w-full">
+                      <span className="text-label-lg text-light-on-surface dark:text-dark-on-surface">
+                        Email address
+                      </span>
+                      <div className="relative flex items-center">
+                        <span
+                          aria-hidden="true"
+                          className="material-symbols-outlined absolute left-gutter-lg text-light-on-surface-variant dark:text-dark-on-surface-variant text-title-md pointer-events-none"
+                        >
+                          mail
+                        </span>
+                        <input
+                          id="login-email"
+                          type="email"
+                          inputMode="email"
+                          autoComplete="email"
+                          placeholder="you@example.com"
+                          value={loginEmail}
+                          onChange={(e) => setLoginEmail(e.target.value)}
+                          className="w-full min-h-[48px] pl-11 pr-gutter-lg py-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-body-lg text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant placeholder:dark:text-dark-on-surface-variant focus:border-light-primary focus:dark:border-dark-primary focus:ring-1 focus:ring-light-primary focus:dark:ring-dark-primary focus:outline-none transition-colors duration-state-change"
+                        />
                       </div>
-                    ) : (
-                      <div className="flex flex-col gap-gutter-xs">
-                        <label className="flex flex-col gap-gutter-xs w-full">
-                          <span className="text-label-lg text-light-on-surface dark:text-dark-on-surface">
-                            Email address
-                          </span>
-                          <div className="relative flex items-center">
-                            <span
-                              aria-hidden="true"
-                              className="material-symbols-outlined absolute left-gutter-lg text-light-on-surface-variant dark:text-dark-on-surface-variant text-title-md pointer-events-none"
-                            >
-                              mail
-                            </span>
-                            <input
-                              id="login-email"
-                              type="email"
-                              inputMode="email"
-                              placeholder="you@example.com"
-                              value={loginEmail}
-                              onChange={(e) => setLoginEmail(e.target.value)}
-                              className="w-full min-h-[48px] pl-11 pr-gutter-lg py-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-body-lg text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant placeholder:dark:text-dark-on-surface-variant focus:border-light-primary focus:dark:border-dark-primary focus:ring-1 focus:ring-light-primary focus:dark:ring-dark-primary focus:outline-none transition-colors duration-state-change"
-                            />
-                          </div>
-                          <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                            Receive a one-time verification code locked to {deviceFingerprint}.
-                          </span>
-                        </label>
-                      </div>
-                    )}
+                      <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        We&apos;ll send a 6-digit verification code to your email.
+                      </span>
+                    </label>
 
                     {formError && (
                       <div
@@ -636,37 +584,61 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
 
                     <button
                       id="login-submit-btn"
-                      data-component-id="button-primary"
-                      data-component-type="button"
-                      data-component-variant="primary"
                       type="submit"
                       disabled={isSending}
-                      className="w-full inline-flex items-center justify-center gap-gutter-sm min-h-[48px] px-gutter-xl py-gutter-md rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-body text-label-lg transition-colors duration-state-change ease-state-change hover:bg-light-on-primary-container hover:dark:bg-dark-on-primary-container active:scale-[0.98] disabled:opacity-60"
+                      className="w-full inline-flex items-center justify-center gap-gutter-sm min-h-[48px] px-gutter-xl py-gutter-md rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-body text-label-lg transition-colors duration-state-change hover:opacity-95 active:scale-[0.98] disabled:opacity-60"
                     >
-                      <span>{isSending ? 'Generating Secure OTP...' : 'Send Device-Bound OTP'}</span>
+                      <span>{isSending ? 'Sending Email OTP...' : 'Send Email OTP'}</span>
                       <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                         arrow_forward
                       </span>
                     </button>
                   </form>
 
-                  {/* Plan Summary Strip */}
-                  <article className="p-gutter-lg rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant flex flex-col gap-gutter-sm">
-                    <header className="flex items-center justify-between gap-gutter-md">
-                      <span className="text-label-lg text-light-on-surface dark:text-dark-on-surface">
-                        Free &amp; Premium Plans
-                      </span>
-                      <span className="font-mono text-mono-sm text-light-primary dark:text-dark-primary tabular-nums">
-                        ₹0 · ₹199/mo
-                      </span>
-                    </header>
-                    <p className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                      Free tier includes basic workout logs and verified Indian food search. Premium unlocks AI summaries and weekly progress reports.
-                    </p>
-                  </article>
+                  {/* Divider */}
+                  <div className="flex items-center gap-gutter-md">
+                    <span className="flex-1 h-px bg-light-outline-variant dark:bg-dark-outline-variant" />
+                    <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      OR
+                    </span>
+                    <span className="flex-1 h-px bg-light-outline-variant dark:bg-dark-outline-variant" />
+                  </div>
+
+                  {/* Google Login */}
+                  <div className="flex flex-col items-center gap-gutter-sm">
+                    {GOOGLE_CLIENT_ID ? (
+                      <div ref={googleBtnRef} className="w-full flex justify-center min-h-[44px]" />
+                    ) : null}
+                    {(!GOOGLE_CLIENT_ID || !googleReady) && (
+                      <button
+                        type="button"
+                        onClick={handleGoogleFallbackClick}
+                        className="w-full inline-flex items-center justify-center gap-gutter-md min-h-[48px] px-gutter-xl rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-body text-label-lg hover:bg-light-surface-container-high hover:dark:bg-dark-surface-container-high transition-colors duration-state-change"
+                      >
+                        <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
+                          <path
+                            fill="#4285F4"
+                            d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                          />
+                          <path
+                            fill="#34A853"
+                            d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+                          />
+                          <path
+                            fill="#FBBC05"
+                            d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+                          />
+                          <path
+                            fill="#EA4335"
+                            d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                          />
+                        </svg>
+                        <span>Continue with Google</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               ) : (
-                /* PANEL 2: REGISTER (Email + Phone Verification) */
                 <div role="tabpanel" id="panel-register" aria-labelledby="tab-register" className="flex flex-col gap-gutter-lg">
                   <form id="register-form" className="flex flex-col gap-gutter-md" onSubmit={handleRegisterSubmit} noValidate>
                     <label className="flex flex-col gap-gutter-xs w-full">
@@ -676,6 +648,7 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                       <input
                         id="reg-name"
                         type="text"
+                        autoComplete="name"
                         placeholder="Your full name"
                         value={regName}
                         onChange={(e) => setRegName(e.target.value)}
@@ -703,36 +676,11 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                           id="reg-email"
                           type="email"
                           inputMode="email"
+                          autoComplete="email"
                           placeholder="you@example.com"
                           value={regEmail}
                           onChange={(e) => setRegEmail(e.target.value)}
                           className="w-full min-h-[48px] pl-11 pr-gutter-lg py-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-body-lg text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant placeholder:dark:text-dark-on-surface-variant focus:border-light-primary focus:dark:border-dark-primary focus:ring-1 focus:ring-light-primary focus:dark:ring-dark-primary focus:outline-none transition-colors duration-state-change"
-                        />
-                      </div>
-                    </label>
-
-                    <label className="flex flex-col gap-gutter-xs w-full">
-                      <div className="flex items-center justify-between">
-                        <span className="text-label-lg text-light-on-surface dark:text-dark-on-surface">
-                          Mobile number
-                        </span>
-                        <span className="text-label-sm text-light-primary dark:text-dark-primary">
-                          OTP required
-                        </span>
-                      </div>
-                      <div className="flex items-center rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant focus-within:border-light-primary focus-within:dark:border-dark-primary focus-within:ring-1 focus-within:ring-light-primary focus-within:dark:ring-dark-primary transition-colors duration-state-change">
-                        <span className="px-gutter-md py-gutter-md font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface border-r border-light-outline-variant dark:border-dark-outline-variant tabular-nums">
-                          +91
-                        </span>
-                        <input
-                          id="reg-phone"
-                          type="tel"
-                          inputMode="numeric"
-                          maxLength={10}
-                          placeholder="Enter 10-digit number"
-                          value={regPhone}
-                          onChange={(e) => setRegPhone(e.target.value.replace(/\D/g, ''))}
-                          className="w-full min-h-[48px] px-gutter-md py-gutter-md bg-transparent border-0 font-mono text-body-lg text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant placeholder:dark:text-dark-on-surface-variant focus:ring-0 focus:outline-none tabular-nums"
                         />
                       </div>
                     </label>
@@ -779,36 +727,76 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
 
                     <button
                       id="register-submit-btn"
-                      data-component-id="button-primary"
-                      data-component-type="button"
-                      data-component-variant="primary"
                       type="submit"
                       disabled={isSending}
-                      className="w-full mt-gutter-xs inline-flex items-center justify-center gap-gutter-sm min-h-[48px] px-gutter-xl py-gutter-md rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-body text-label-lg transition-colors duration-state-change ease-state-change hover:bg-light-on-primary-container hover:dark:bg-dark-on-primary-container active:scale-[0.98] disabled:opacity-60"
+                      className="w-full mt-gutter-xs inline-flex items-center justify-center gap-gutter-sm min-h-[48px] px-gutter-xl py-gutter-md rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-body text-label-lg transition-colors duration-state-change hover:opacity-95 active:scale-[0.98] disabled:opacity-60"
                     >
-                      <span>{isSending ? 'Generating Secure OTP...' : 'Create Account & Verify'}</span>
+                      <span>{isSending ? 'Sending Email OTP...' : 'Create Account & Verify Email'}</span>
                       <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                         arrow_forward
                       </span>
                     </button>
                   </form>
+
+                  {/* Divider */}
+                  <div className="flex items-center gap-gutter-md">
+                    <span className="flex-1 h-px bg-light-outline-variant dark:bg-dark-outline-variant" />
+                    <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      OR
+                    </span>
+                    <span className="flex-1 h-px bg-light-outline-variant dark:bg-dark-outline-variant" />
+                  </div>
+
+                  {/* Google Sign-Up */}
+                  <div className="flex flex-col items-center gap-gutter-sm">
+                    {GOOGLE_CLIENT_ID ? (
+                      <div ref={googleBtnRef} className="w-full flex justify-center min-h-[44px]" />
+                    ) : null}
+                    {(!GOOGLE_CLIENT_ID || !googleReady) && (
+                      <button
+                        type="button"
+                        onClick={handleGoogleFallbackClick}
+                        className="w-full inline-flex items-center justify-center gap-gutter-md min-h-[48px] px-gutter-xl rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-body text-label-lg hover:bg-light-surface-container-high hover:dark:bg-dark-surface-container-high transition-colors duration-state-change"
+                      >
+                        <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden="true">
+                          <path
+                            fill="#4285F4"
+                            d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                          />
+                          <path
+                            fill="#34A853"
+                            d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+                          />
+                          <path
+                            fill="#FBBC05"
+                            d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+                          />
+                          <path
+                            fill="#EA4335"
+                            d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                          />
+                        </svg>
+                        <span>Sign up with Google</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </section>
           </main>
         ) : (
-          /* Main OTP Verification Flow */
+          /* Email OTP Verification Step */
           <main className="flex flex-col gap-gutter-lg flex-1">
             <section className="flex flex-col gap-gutter-xs">
               <h1 className="font-headline text-display-lg-mobile text-light-on-surface dark:text-dark-on-surface text-balance">
-                Verify your identity
+                Verify your email
               </h1>
               <p className="text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant text-pretty">
-                This 6-digit code is cryptographically locked to this device ({deviceFingerprint}). Codes entered on any other device are rejected.
+                Enter the 6-digit verification code sent to <strong>{activeEmail}</strong>. This code is locked to this device ({deviceFingerprint}).
               </p>
             </section>
 
-            {/* Security Firm Controls Summary */}
+            {/* Security Status */}
             <section className="p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-primary dark:border-dark-primary flex flex-col gap-gutter-xs">
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-gutter-xs text-label-sm text-light-primary dark:text-dark-primary font-semibold">
@@ -832,13 +820,11 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                 className="p-gutter-md rounded-md bg-light-primary-container dark:bg-dark-primary-container border border-light-primary dark:border-dark-primary flex items-start gap-gutter-sm"
               >
                 <span className="material-symbols-outlined text-light-on-primary-container dark:text-dark-on-primary-container text-title-md shrink-0" aria-hidden="true">
-                  check_circle
+                  mark_email_read
                 </span>
                 <div className="flex flex-col gap-gutter-xs">
                   <span className="text-label-lg text-light-on-primary-container dark:text-dark-on-primary-container">
-                    {deliveryMode === 'sms-sent'
-                      ? 'Verification SMS sent'
-                      : 'Verification email sent'}
+                    Verification email sent
                   </span>
                   <span className="text-label-sm text-light-on-primary-container dark:text-dark-on-primary-container">
                     {formFeedback}
@@ -846,125 +832,6 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                 </div>
               </div>
             )}
-
-            {/* Dual Verification Status Cards */}
-            <section className="grid grid-cols-1 gap-gutter-sm" aria-label="Verification targets">
-              <div
-                className={`p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border flex items-center justify-between gap-gutter-md ${
-                  otpChannel === 'email'
-                    ? 'border-light-primary dark:border-dark-primary'
-                    : 'border-light-outline-variant dark:border-dark-outline-variant'
-                }`}
-              >
-                <div className="flex items-center gap-gutter-md">
-                  <span
-                    className={`material-symbols-outlined text-title-md ${
-                      otpChannel === 'email'
-                        ? 'text-light-primary dark:text-dark-primary'
-                        : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
-                    }`}
-                    aria-hidden="true"
-                  >
-                    mail
-                  </span>
-                  <div className="flex flex-col">
-                    <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                      Email OTP
-                    </span>
-                    <span className="text-label-sm text-light-on-surface dark:text-dark-on-surface">
-                      {activeEmail || 'Not provided'}
-                    </span>
-                  </div>
-                </div>
-                <span
-                  className={`px-gutter-sm py-gutter-xs rounded-full text-label-sm ${
-                    otpChannel === 'email'
-                      ? 'bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container'
-                      : 'bg-light-surface-container-highest dark:bg-dark-surface-container-highest text-light-on-surface-variant dark:text-dark-on-surface-variant'
-                  }`}
-                >
-                  {otpChannel === 'email' ? 'Active' : 'Standby'}
-                </span>
-              </div>
-
-              <div
-                className={`p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border flex items-center justify-between gap-gutter-md ${
-                  otpChannel === 'phone'
-                    ? 'border-light-primary dark:border-dark-primary'
-                    : 'border-light-outline-variant dark:border-dark-outline-variant'
-                }`}
-              >
-                <div className="flex items-center gap-gutter-md">
-                  <span
-                    className={`material-symbols-outlined text-title-md ${
-                      otpChannel === 'phone'
-                        ? 'text-light-primary dark:text-dark-primary'
-                        : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
-                    }`}
-                    aria-hidden="true"
-                  >
-                    smartphone
-                  </span>
-                  <div className="flex flex-col">
-                    <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                      Mobile SMS OTP
-                    </span>
-                    <span className="font-mono text-mono-sm text-light-on-surface dark:text-dark-on-surface tabular-nums">
-                      {activePhone ? `+91 ${formatPhoneDisplay(activePhone)}` : 'Not provided'}
-                    </span>
-                  </div>
-                </div>
-                <span
-                  className={`px-gutter-sm py-gutter-xs rounded-full text-label-sm ${
-                    otpChannel === 'phone'
-                      ? 'bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container'
-                      : 'bg-light-surface-container-highest dark:bg-dark-surface-container-highest text-light-on-surface-variant dark:text-dark-on-surface-variant'
-                  }`}
-                >
-                  {otpChannel === 'phone' ? 'Active' : 'Standby'}
-                </span>
-              </div>
-            </section>
-
-            {/* Channel Switcher Tabs */}
-            <div
-              role="tablist"
-              aria-label="Verification channel"
-              className="grid grid-cols-2 p-gutter-xs rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant"
-            >
-              <button
-                role="tab"
-                type="button"
-                aria-selected={otpChannel === 'email'}
-                onClick={() => handleSwitchOtpChannel('email')}
-                className={`inline-flex items-center justify-center gap-gutter-xs min-h-[40px] rounded-full font-body text-label-lg transition-colors duration-state-change ${
-                  otpChannel === 'email'
-                    ? 'bg-light-surface-container-highest dark:bg-dark-surface-container-highest text-light-primary dark:text-dark-primary'
-                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
-                }`}
-              >
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                  mark_email_read
-                </span>
-                <span>Email OTP</span>
-              </button>
-              <button
-                role="tab"
-                type="button"
-                aria-selected={otpChannel === 'phone'}
-                onClick={() => handleSwitchOtpChannel('phone')}
-                className={`inline-flex items-center justify-center gap-gutter-xs min-h-[40px] rounded-full font-body text-label-lg transition-colors duration-state-change ${
-                  otpChannel === 'phone'
-                    ? 'bg-light-surface-container-highest dark:bg-dark-surface-container-highest text-light-primary dark:text-dark-primary'
-                    : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'
-                }`}
-              >
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-                  sms
-                </span>
-                <span>Phone OTP</span>
-              </button>
-            </div>
 
             {/* 6-Digit OTP Input Form */}
             <form id="otp-form" className="flex flex-col gap-gutter-lg" onSubmit={handleVerifyOtp} noValidate>
@@ -1007,12 +874,7 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                   <button
                     type="button"
                     disabled={isSending || resendCooldownSec > 0}
-                    onClick={() =>
-                      requestDeviceBoundOtp(
-                        otpChannel,
-                        otpChannel === 'email' ? activeEmail : activePhone
-                      )
-                    }
+                    onClick={() => requestEmailOtp(activeEmail)}
                     className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary hover:dark:text-dark-primary transition-colors duration-state-change disabled:opacity-50"
                   >
                     {isSending
@@ -1026,7 +888,7 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                     onClick={() => setStep('auth')}
                     className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface hover:dark:text-dark-on-surface transition-colors duration-state-change"
                   >
-                    Change number or email
+                    Change email
                   </button>
                 </div>
               </div>
@@ -1054,7 +916,7 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                     verified
                   </span>
                   <span className="text-label-sm text-light-on-success-container dark:text-dark-on-success-container">
-                    Device verified ({deviceFingerprint})! Proceeding to your FITMIND AI profile.
+                    Email verified ({deviceFingerprint})! Proceeding to your FITMIND AI profile.
                   </span>
                 </div>
               )}
@@ -1062,12 +924,12 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
               <button
                 type="submit"
                 disabled={isVerifying}
-                className="w-full inline-flex items-center justify-center gap-gutter-sm min-h-[48px] px-gutter-xl py-gutter-md rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-body text-label-lg transition-colors duration-state-change ease-state-change hover:bg-light-on-primary-container hover:dark:bg-dark-on-primary-container active:scale-[0.98] disabled:opacity-60"
+                className="w-full inline-flex items-center justify-center gap-gutter-sm min-h-[48px] px-gutter-xl py-gutter-md rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-body text-label-lg transition-colors duration-state-change hover:opacity-95 active:scale-[0.98] disabled:opacity-60"
               >
                 <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                   verified_user
                 </span>
-                <span>{isVerifying ? 'Verifying Device...' : 'Verify & Continue'}</span>
+                <span>{isVerifying ? 'Verifying Email...' : 'Verify & Continue'}</span>
               </button>
             </form>
           </main>
@@ -1116,7 +978,7 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                     type="button"
                     aria-label="Close settings"
                     onClick={() => setDrawerOpen(false)}
-                    className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-high hover:dark:bg-dark-surface-container-high"
+                    className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface"
                   >
                     <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                       close
@@ -1125,18 +987,16 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                 </div>
 
                 <div className="flex flex-col gap-gutter-md">
-                  {/* Theme Mode Toggle */}
                   <div className="flex items-center justify-between gap-gutter-md p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
                     <div className="flex flex-col">
                       <span className="text-label-lg text-light-on-surface dark:text-dark-on-surface">
                         Dark Mode
                       </span>
                       <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                        {isDark ? 'Bluish-black theme' : 'Light ice-slate theme'}
+                        {isDark ? 'Obsidian dark theme' : 'Crisp light theme'}
                       </span>
                     </div>
                     <button
-                      id="drawer-theme-switch"
                       type="button"
                       role="switch"
                       aria-checked={isDark}
@@ -1158,7 +1018,6 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                     </button>
                   </div>
 
-                  {/* Workout Reminders */}
                   <div className="flex items-center justify-between gap-gutter-md p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
                     <div className="flex flex-col">
                       <span className="text-label-lg text-light-on-surface dark:text-dark-on-surface">
@@ -1189,7 +1048,6 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                     </button>
                   </div>
 
-                  {/* Weekly AI Report */}
                   <div className="flex items-center justify-between gap-gutter-md p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
                     <div className="flex flex-col">
                       <span className="text-label-lg text-light-on-surface dark:text-dark-on-surface">
@@ -1219,16 +1077,6 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                       />
                     </button>
                   </div>
-
-                  {/* Language Selector */}
-                  <div className="flex items-center justify-between gap-gutter-md p-gutter-md rounded-md bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant">
-                    <span className="text-label-lg text-light-on-surface dark:text-dark-on-surface">
-                      Language
-                    </span>
-                    <span className="px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-highest dark:bg-dark-surface-container-highest text-light-primary dark:text-dark-primary text-label-sm">
-                      English (IN)
-                    </span>
-                  </div>
                 </div>
               </div>
 
@@ -1237,7 +1085,7 @@ export const LoginRegisterView: React.FC<LoginRegisterViewProps> = ({
                   Device ID: {deviceFingerprint} · {deviceLabel}
                 </span>
                 <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  HMAC-SHA256 Device-Bound Verification
+                  HMAC-SHA256 Email &amp; Google Verification
                 </span>
               </div>
             </div>
