@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import nodemailer from 'nodemailer';
 import {
   checkSendRateAndCooldown,
   hmac,
@@ -46,13 +47,16 @@ async function sendEmailOtp(
   deviceFingerprint: string,
   recipientName?: string
 ): Promise<{ sent: boolean; statusCode?: number; error?: string }> {
+  const gmailUser = process.env.GMAIL_USER?.trim();
+  const gmailAppPassword = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, '');
   const resendApiKey = process.env.RESEND_API_KEY;
-  if (!resendApiKey) {
+
+  if ((!gmailUser || !gmailAppPassword) && !resendApiKey) {
     return {
       sent: false,
       statusCode: 503,
       error:
-        'Email OTP delivery is not configured yet. Add RESEND_API_KEY in Vercel Environment Variables to send verification emails.',
+        'Email OTP delivery is not configured yet. Add GMAIL_USER and GMAIL_APP_PASSWORD (free, any email) or RESEND_API_KEY in Vercel Environment Variables.',
     };
   }
 
@@ -116,6 +120,37 @@ async function sendEmailOtp(
     'Never share this code with anyone. If you did not request this, ignore this email.',
   ].join('\n');
 
+  // 1. Free Gmail SMTP (works for ANY recipient email with no custom domain required)
+  if (gmailUser && gmailAppPassword) {
+    try {
+      const transporter = nodemailer.createTransport({
+        service: 'gmail',
+        auth: {
+          user: gmailUser,
+          pass: gmailAppPassword,
+        },
+      });
+
+      await transporter.sendMail({
+        from: `FITMIND AI <${gmailUser}>`,
+        to: toEmail,
+        subject: 'Your FITMIND AI Verification Code',
+        html,
+        text,
+      });
+
+      return { sent: true };
+    } catch {
+      return {
+        sent: false,
+        statusCode: 502,
+        error:
+          'Unable to send verification email via Gmail SMTP. Check GMAIL_USER and your 16-character GMAIL_APP_PASSWORD in Vercel Environment Variables.',
+      };
+    }
+  }
+
+  // 2. Fallback to Resend API
   try {
     const emailRes = await fetch('https://api.resend.com/emails', {
       method: 'POST',
