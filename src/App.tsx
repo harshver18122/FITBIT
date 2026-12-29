@@ -42,6 +42,19 @@ export const App: React.FC = () => {
     addQuick15Min,
     recordSession,
     toggleKudos,
+    addComment,
+    toggleShareSession,
+    logWorkoutExercise,
+    logMeal,
+    removeMeal,
+    toggleSaveRoute,
+    addCustomRoute,
+    toggleJoinChallenge,
+    toggleJoinClub,
+    createClub,
+    toggleFollowAthlete,
+    toggleWearable,
+    syncAllWearables,
     updateSettings,
     resetDemoData,
   } = useFitmindStore();
@@ -135,6 +148,32 @@ export const App: React.FC = () => {
                     state={state}
                     authUser={authUser}
                     onOpenSettings={() => setSettingsOpen(true)}
+                    onQuickAdd15={addQuick15Min}
+                    onRecordSession={recordSession}
+                    onToggleSaveRoute={toggleSaveRoute}
+                    onAddCustomRoute={addCustomRoute}
+                    onLogWorkoutExercise={logWorkoutExercise}
+                    onLogMeal={logMeal}
+                    onRemoveMeal={removeMeal}
+                    onToggleKudos={toggleKudos}
+                    onAddComment={addComment}
+                    onToggleShare={toggleShareSession}
+                    onToggleJoinChallenge={toggleJoinChallenge}
+                    onToggleJoinClub={toggleJoinClub}
+                    onCreateClub={createClub}
+                    onToggleFollowAthlete={toggleFollowAthlete}
+                    onToggleWearable={toggleWearable}
+                    onSyncAllWearables={syncAllWearables}
+                    onTogglePremium={() =>
+                      updateSettings({
+                        tier: state.settings.tier === 'premium' ? 'free' : 'premium',
+                      })
+                    }
+                    onToggleSundayReport={() =>
+                      updateSettings({
+                        sundayWeeklyReportOptIn: !state.settings.sundayWeeklyReportOptIn,
+                      })
+                    }
                   />
                 )}
                 {activeTab === 'profile' && (
