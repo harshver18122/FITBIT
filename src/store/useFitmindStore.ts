@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
+  ActivityType,
+  getDailySummary,
+  getWeeklyTrends,
+  processRawEvent,
+  resetHealthStore,
+  UserHealthProfile,
+} from '../features/health-monitoring';
+import {
   ActivitySession,
   AppSettings,
   AthleteProfile,
@@ -116,6 +124,27 @@ export function useFitmindStore() {
   };
 
   const recordSession = (session: Omit<ActivitySession, 'id' | 'kudosCount' | 'comments'>) => {
+    // Mirror session into the unified priority-deduplicated health monitoring engine
+    const endMs = Date.now();
+    const startMs = endMs - Math.max(1, session.durationMin) * 60_000;
+    const sportMap: Record<ActivitySession['sport'], ActivityType> = {
+      Run: 'running',
+      Cycling: 'cycling',
+      Walking: 'walking',
+      Hiking: 'brisk_walking',
+      Swimming: 'swimming',
+      Workout: 'strength',
+    };
+    processRawEvent({
+      domain: 'workout',
+      source: 'phone_sensor',
+      start_time: startMs,
+      end_time: endMs,
+      activity_type: sportMap[session.sport] ?? 'walking',
+      gps_distance_km: session.distanceKm > 0 ? session.distanceKm : undefined,
+      avg_hr_bpm: session.avgHr > 0 ? session.avgHr : undefined,
+    });
+
     setState((prev) => {
       const newSession: ActivitySession = {
         ...session,
@@ -211,6 +240,15 @@ export function useFitmindStore() {
   };
 
   const logWorkoutExercise = (entry: Omit<WorkoutExerciseLog, 'id' | 'loggedAt'>) => {
+    const endMs = Date.now();
+    processRawEvent({
+      domain: 'workout',
+      source: 'manual',
+      start_time: endMs - 10 * 60_000,
+      end_time: endMs,
+      activity_type: 'strength',
+    });
+
     setState((prev) => {
       const newLog: WorkoutExerciseLog = {
         ...entry,
@@ -358,6 +396,7 @@ export function useFitmindStore() {
   };
 
   const resetDemoData = () => {
+    resetHealthStore();
     setState(DEFAULT_STATE);
     try {
       localStorage.removeItem(STORAGE_KEY);
@@ -365,6 +404,28 @@ export function useFitmindStore() {
       // ignore
     }
   };
+
+  const getUnifiedDailySummary = (date?: string, profile?: UserHealthProfile) =>
+    getDailySummary(date ?? new Date().toISOString().slice(0, 10), {
+      goals: {
+        steps: 10000,
+        active_minutes: state.settings.moveGoalMin,
+        cardio_points: state.settings.heartPointsGoal,
+        sleep_hours: 8,
+      },
+      ...profile,
+    });
+
+  const getUnifiedWeeklyTrends = (endDate?: string, profile?: UserHealthProfile) =>
+    getWeeklyTrends(endDate ?? new Date().toISOString().slice(0, 10), {
+      goals: {
+        steps: 10000,
+        active_minutes: state.settings.moveGoalMin,
+        cardio_points: state.settings.heartPointsGoal,
+        sleep_hours: 8,
+      },
+      ...profile,
+    });
 
   return {
     state,
@@ -386,5 +447,8 @@ export function useFitmindStore() {
     syncAllWearables,
     updateSettings,
     resetDemoData,
+    processHealthEvent: processRawEvent,
+    getUnifiedDailySummary,
+    getUnifiedWeeklyTrends,
   };
 }
