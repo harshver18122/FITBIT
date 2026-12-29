@@ -112,15 +112,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       )}
 
       {/* Hero Concentric Activity Rings & Daily Summary */}
-      <section className="flex flex-col items-center gap-gutter-lg">
-        <div className="relative w-48 h-48 flex items-center justify-center">
-          <svg viewBox="0 0 180 180" className="w-48 h-48 -rotate-90" aria-hidden="true">
+      <section className="fade-up fit-card p-gutter-xl flex flex-col items-center gap-gutter-lg relative overflow-hidden">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-16 -left-16 w-48 h-48 rounded-full bg-dark-primary/10 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-16 -right-16 w-48 h-48 rounded-full bg-dark-secondary/10 blur-3xl"
+        />
+
+        <div className="relative w-52 h-52 flex items-center justify-center">
+          <svg viewBox="0 0 180 180" className="w-52 h-52 -rotate-90" aria-hidden="true">
+            <defs>
+              <linearGradient id="heartRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#FC4C02" />
+                <stop offset="100%" stopColor="#FF8A5B" />
+              </linearGradient>
+              <linearGradient id="stepsRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#00E5B4" />
+                <stop offset="100%" stopColor="#00B4D8" />
+              </linearGradient>
+            </defs>
             <circle
               cx="90"
               cy="90"
               r="78"
               fill="none"
-              strokeWidth="10"
+              strokeWidth="11"
               className="stroke-light-surface-container-high dark:stroke-dark-surface-container-high"
             />
             <circle
@@ -128,86 +147,74 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               cy="90"
               r="78"
               fill="none"
-              strokeWidth="10"
+              stroke="url(#heartRingGrad)"
+              strokeWidth="11"
               strokeLinecap="round"
               strokeDasharray={heartArc}
               strokeDashoffset={heartOffset}
-              className="stroke-light-secondary dark:stroke-dark-secondary transition-all duration-surface-enter"
+              className="ring-glow-secondary transition-all duration-surface-enter"
             />
             <circle
               cx="90"
               cy="90"
-              r="62"
+              r="61"
               fill="none"
-              strokeWidth="10"
+              strokeWidth="11"
               className="stroke-light-surface-container-high dark:stroke-dark-surface-container-high"
             />
             <circle
               cx="90"
               cy="90"
-              r="62"
+              r="61"
               fill="none"
-              strokeWidth="10"
+              stroke="url(#stepsRingGrad)"
+              strokeWidth="11"
               strokeLinecap="round"
               strokeDasharray={stepsArc}
               strokeDashoffset={stepsOffset}
-              className="stroke-light-primary dark:stroke-dark-primary transition-all duration-surface-enter"
+              className="ring-glow-primary transition-all duration-surface-enter"
             />
           </svg>
 
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-gutter-xs text-center">
-            <span className="font-headline text-display-lg-mobile tabular-nums text-light-secondary dark:text-dark-secondary">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 text-center">
+            <span className="font-headline text-display-lg tabular-nums text-light-secondary dark:text-dark-secondary leading-none">
               {state.heartPointsToday}
             </span>
-            <span className="font-headline text-headline-md tabular-nums text-light-primary dark:text-dark-primary">
-              {liveSteps.toLocaleString('en-IN')}
-            </span>
-          </div>
-        </div>
-
-        {/* Ring Legend */}
-        <div className="flex items-center justify-center gap-gutter-xl">
-          <div className="flex items-center gap-gutter-xs">
-            <span className="material-symbols-outlined text-title-md text-light-secondary dark:text-dark-secondary" aria-hidden="true">
-              favorite
-            </span>
-            <span className="text-label-lg text-light-on-surface dark:text-dark-on-surface">
+            <span className="text-[11px] uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant">
               Heart Pts
             </span>
-          </div>
-          <div className="flex items-center gap-gutter-xs">
-            <span className="material-symbols-outlined text-title-md text-light-primary dark:text-dark-primary" aria-hidden="true">
-              directions_walk
+            <span className="font-headline text-headline-md tabular-nums text-light-primary dark:text-dark-primary mt-1 leading-none">
+              {liveSteps.toLocaleString('en-IN')}
             </span>
-            <span className="text-label-lg text-light-on-surface dark:text-dark-on-surface">
+            <span className="text-[10px] uppercase tracking-wider text-light-on-surface-variant dark:text-dark-on-surface-variant">
               Steps
             </span>
           </div>
         </div>
 
         {/* 3-Column Metrics Row: Cal, km, Move Min */}
-        <div className="w-full grid grid-cols-3 gap-gutter-md pt-gutter-xs">
-          <div className="flex flex-col items-center gap-gutter-xs text-center">
-            <span className="font-headline text-headline-md tabular-nums text-light-primary dark:text-dark-primary">
+        <div className="w-full grid grid-cols-3 gap-gutter-sm pt-gutter-md border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60">
+          <div className="flex flex-col items-center gap-0.5 text-center rounded-lg bg-light-surface-container/60 dark:bg-dark-surface-container/60 py-2.5 px-2">
+            <span className="font-headline text-headline-md tabular-nums text-light-secondary dark:text-dark-secondary">
               {liveCalories.toLocaleString('en-IN')}
             </span>
-            <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <span className="text-[11px] uppercase tracking-wide text-light-on-surface-variant dark:text-dark-on-surface-variant">
               Cal
             </span>
           </div>
-          <div className="flex flex-col items-center gap-gutter-xs text-center">
+          <div className="flex flex-col items-center gap-0.5 text-center rounded-lg bg-light-surface-container/60 dark:bg-dark-surface-container/60 py-2.5 px-2">
             <span className="font-headline text-headline-md tabular-nums text-light-primary dark:text-dark-primary">
               {distanceKm.toFixed(2)}
             </span>
-            <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <span className="text-[11px] uppercase tracking-wide text-light-on-surface-variant dark:text-dark-on-surface-variant">
               km
             </span>
           </div>
-          <div className="flex flex-col items-center gap-gutter-xs text-center">
-            <span className="font-headline text-headline-md tabular-nums text-light-primary dark:text-dark-primary">
+          <div className="flex flex-col items-center gap-0.5 text-center rounded-lg bg-light-surface-container/60 dark:bg-dark-surface-container/60 py-2.5 px-2">
+            <span className="font-headline text-headline-md tabular-nums text-light-on-surface dark:text-dark-on-surface">
               {state.moveMinutesToday}
             </span>
-            <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <span className="text-[11px] uppercase tracking-wide text-light-on-surface-variant dark:text-dark-on-surface-variant">
               Move Min
             </span>
           </div>
@@ -221,18 +228,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               ? stepTracker.stopTracking()
               : void stepTracker.startTracking()
           }
-          className={`inline-flex items-center gap-gutter-xs px-gutter-lg min-h-[38px] rounded-full border text-label-sm transition-colors duration-state-change ${
+          className={`inline-flex items-center gap-gutter-xs px-gutter-lg min-h-[42px] rounded-full border text-label-sm font-semibold transition-all duration-state-change active:scale-95 ${
             stepTracker.isTracking
-              ? 'bg-light-primary-container/25 dark:bg-dark-primary-container/25 border-light-primary dark:border-dark-primary text-light-primary dark:text-dark-primary'
-              : 'bg-light-surface-container-low dark:bg-dark-surface-container-low border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant'
+              ? 'fit-btn-primary border-transparent'
+              : 'bg-light-surface-container dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-primary'
           }`}
         >
-          <span className="material-symbols-outlined text-label-lg" aria-hidden="true">
+          <span
+            className={`material-symbols-outlined text-label-lg ${stepTracker.isTracking ? 'animate-pulse' : ''}`}
+            aria-hidden="true"
+          >
             {stepTracker.isTracking ? 'sensors' : 'directions_walk'}
           </span>
           <span>
             {stepTracker.isTracking
-              ? `Tracking live · ${stepTracker.paceFormatted}`
+              ? `Live · ${stepTracker.paceFormatted}`
               : 'Start Live Step Sensor'}
           </span>
         </button>

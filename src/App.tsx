@@ -191,12 +191,12 @@ export const App: React.FC = () => {
           </main>
         </div>
 
-        {/* Floating Pill Bottom Navigation Dock (Exact Stitch Design) */}
+        {/* Floating Pill Bottom Navigation Dock (Exact Stitch Design + Frosted Glass) */}
         {!settingsOpen && (
           <div className="fixed bottom-3 left-1/2 -translate-x-1/2 w-full max-w-[430px] md:max-w-[540px] px-page-margin safe-bottom z-40 pointer-events-none">
             <nav
               aria-label="Primary navigation"
-              className="pointer-events-auto rounded-full bg-light-surface-container-low/95 dark:bg-dark-surface-container-low/95 backdrop-blur border border-light-outline-variant dark:border-dark-outline-variant px-gutter-sm py-gutter-xs grid grid-cols-4 gap-gutter-xs"
+              className="pointer-events-auto fit-glass-dock rounded-full px-gutter-sm py-gutter-xs grid grid-cols-4 gap-gutter-xs"
             >
               {NAV_ITEMS.map((item) => {
                 const active = activeTab === item.id;
@@ -206,7 +206,7 @@ export const App: React.FC = () => {
                     type="button"
                     aria-current={active ? 'page' : undefined}
                     onClick={() => handleNavigate(item.id)}
-                    className={`flex flex-col items-center justify-center gap-gutter-xs py-gutter-xs rounded-full transition-colors duration-state-change ${
+                    className={`relative flex flex-col items-center justify-center gap-0.5 py-2 rounded-full transition-all duration-state-change active:scale-95 ${
                       active
                         ? 'bg-light-primary/15 dark:bg-dark-primary/15 text-light-primary dark:text-dark-primary'
                         : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'
@@ -215,7 +215,12 @@ export const App: React.FC = () => {
                     <span className="material-symbols-outlined text-title-md" aria-hidden="true">
                       {item.icon}
                     </span>
-                    <span className="text-label-sm">{item.label}</span>
+                    <span className={`text-[11px] leading-tight ${active ? 'font-semibold' : 'font-medium'}`}>
+                      {item.label}
+                    </span>
+                    {active && (
+                      <span className="w-1 h-1 rounded-full bg-light-primary dark:bg-dark-primary mt-0.5" />
+                    )}
                   </button>
                 );
               })}

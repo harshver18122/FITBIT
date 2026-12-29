@@ -356,40 +356,43 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
       </header>
 
       {/* Strava Quick Highlights Strip */}
-      <div className="grid grid-cols-3 gap-gutter-sm">
+      <div className="fade-up grid grid-cols-3 gap-gutter-sm">
         <button
           type="button"
           onClick={() => setActiveModule({ view: 'workouts', subView: 'analytics', title: 'Relative Effort' })}
-          className="text-left rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm flex flex-col gap-gutter-xs hover:border-light-secondary dark:hover:border-dark-secondary transition-colors duration-state-change"
+          className="fit-card text-left px-gutter-md py-gutter-sm flex flex-col gap-gutter-xs border-t-2 border-t-light-secondary dark:border-t-dark-secondary hover:border-light-secondary dark:hover:border-dark-secondary active:scale-[0.98]"
         >
-          <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          <span className="inline-flex items-center gap-1 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <span className="material-symbols-outlined text-[14px] text-light-secondary dark:text-dark-secondary" aria-hidden="true">bolt</span>
             Effort
           </span>
-          <span className="font-headline text-title-md tabular-nums text-light-secondary dark:text-dark-secondary">
+          <span className="font-headline text-headline-md tabular-nums text-light-secondary dark:text-dark-secondary">
             {effort}
           </span>
         </button>
         <button
           type="button"
           onClick={() => setActiveModule({ view: 'workouts', subView: 'analytics', title: 'Personal Records' })}
-          className="text-left rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm flex flex-col gap-gutter-xs hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-state-change"
+          className="fit-card text-left px-gutter-md py-gutter-sm flex flex-col gap-gutter-xs border-t-2 border-t-light-primary dark:border-t-dark-primary hover:border-light-primary dark:hover:border-dark-primary active:scale-[0.98]"
         >
-          <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          <span className="inline-flex items-center gap-1 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <span className="material-symbols-outlined text-[14px] text-light-primary dark:text-dark-primary" aria-hidden="true">military_tech</span>
             PRs
           </span>
-          <span className="font-headline text-title-md tabular-nums text-light-primary dark:text-dark-primary">
+          <span className="font-headline text-headline-md tabular-nums text-light-primary dark:text-dark-primary">
             {prs}
           </span>
         </button>
         <button
           type="button"
           onClick={() => setActiveModule({ view: 'social', subView: 'feed', title: 'Kudos & Feed' })}
-          className="text-left rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-gutter-md py-gutter-sm flex flex-col gap-gutter-xs hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-state-change"
+          className="fit-card text-left px-gutter-md py-gutter-sm flex flex-col gap-gutter-xs border-t-2 border-t-fit-blue hover:border-light-primary dark:hover:border-dark-primary active:scale-[0.98]"
         >
-          <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          <span className="inline-flex items-center gap-1 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            <span className="material-symbols-outlined text-[14px] text-fit-blue" aria-hidden="true">thumb_up</span>
             Kudos
           </span>
-          <span className="font-headline text-title-md tabular-nums text-light-on-surface dark:text-dark-on-surface">
+          <span className="font-headline text-headline-md tabular-nums text-light-on-surface dark:text-dark-on-surface">
             {kudos}
           </span>
         </button>

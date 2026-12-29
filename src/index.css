@@ -10,15 +10,73 @@ body {
 }
 
 .dark body {
+  background-color: #090c12;
   background-image:
-    radial-gradient(circle at 12% 0%, rgba(0, 212, 170, 0.1) 0%, transparent 42%),
-    radial-gradient(circle at 92% 10%, rgba(252, 76, 2, 0.08) 0%, transparent 38%);
+    radial-gradient(ellipse 80% 50% at 15% -10%, rgba(0, 229, 180, 0.14) 0%, transparent 55%),
+    radial-gradient(ellipse 70% 45% at 95% 5%, rgba(252, 76, 2, 0.12) 0%, transparent 52%),
+    radial-gradient(ellipse 60% 40% at 50% 100%, rgba(0, 180, 216, 0.06) 0%, transparent 60%);
+  background-attachment: fixed;
 }
 
 body {
+  background-color: #f6f8fb;
   background-image:
-    radial-gradient(circle at 12% 0%, rgba(0, 137, 123, 0.06) 0%, transparent 42%),
-    radial-gradient(circle at 92% 10%, rgba(227, 68, 2, 0.05) 0%, transparent 38%);
+    radial-gradient(ellipse 80% 50% at 15% -10%, rgba(0, 137, 123, 0.09) 0%, transparent 55%),
+    radial-gradient(ellipse 70% 45% at 95% 5%, rgba(227, 68, 2, 0.07) 0%, transparent 52%);
+  background-attachment: fixed;
+}
+
+@layer utilities {
+  .fit-card {
+    @apply rounded-xl bg-light-surface-container-low/90 dark:bg-dark-surface-container-low/85 border border-light-outline-variant/80 dark:border-dark-outline-variant/80 backdrop-blur-md transition-all duration-state-change;
+    box-shadow: 0 8px 28px -12px rgba(15, 23, 42, 0.12), inset 0 1px 0 0 rgba(255, 255, 255, 0.45);
+  }
+  .dark .fit-card {
+    box-shadow: 0 12px 32px -14px rgba(0, 0, 0, 0.65), inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+  }
+
+  .fit-glass-dock {
+    @apply bg-light-surface-container-low/85 dark:bg-dark-surface-container-low/80 border border-light-outline-variant/90 dark:border-white/10 backdrop-blur-xl;
+    box-shadow: 0 16px 40px -12px rgba(15, 23, 42, 0.22), inset 0 1px 0 0 rgba(255, 255, 255, 0.5);
+  }
+  .dark .fit-glass-dock {
+    box-shadow: 0 20px 44px -10px rgba(0, 0, 0, 0.8), inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+  }
+
+  .fit-btn-primary {
+    background: linear-gradient(135deg, #00e5b4 0%, #00b4d8 100%);
+    color: #03201a;
+    box-shadow: 0 8px 22px -8px rgba(0, 229, 180, 0.55);
+  }
+
+  .fit-btn-secondary {
+    background: linear-gradient(135deg, #fc4c02 0%, #ff7a3d 100%);
+    color: #ffffff;
+    box-shadow: 0 8px 22px -8px rgba(252, 76, 2, 0.55);
+  }
+
+  .ring-glow-primary {
+    filter: drop-shadow(0 0 8px rgba(0, 229, 180, 0.45));
+  }
+
+  .ring-glow-secondary {
+    filter: drop-shadow(0 0 8px rgba(252, 76, 2, 0.45));
+  }
+}
+
+@keyframes fitmindFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.fade-up {
+  animation: fitmindFadeUp 240ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 .safe-top {

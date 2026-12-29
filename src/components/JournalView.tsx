@@ -107,7 +107,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
           </div>
         </div>
 
-        <h1 className="font-headline text-display-lg-mobile text-light-on-surface dark:text-dark-on-surface">
+        <h1 className="font-headline text-display-lg-mobile text-light-on-surface dark:text-dark-on-surface tracking-tight">
           Journal
         </h1>
       </header>
@@ -116,7 +116,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
       {showAddForm && (
         <form
           onSubmit={handleAddSubmit}
-          className="rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-primary dark:border-dark-primary p-gutter-lg flex flex-col gap-gutter-md"
+          className="fade-up fit-card border-light-primary dark:border-dark-primary p-gutter-lg flex flex-col gap-gutter-md"
         >
           <div className="flex items-center justify-between">
             <h2 className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface">
@@ -287,7 +287,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
         type="button"
         aria-label="Add activity to journal"
         onClick={() => setShowAddForm((v) => !v)}
-        className="fixed bottom-24 right-4 md:right-8 z-30 inline-flex items-center justify-center w-14 h-14 rounded-full bg-light-surface-container-highest dark:bg-dark-surface-container-highest border border-light-outline-variant dark:border-dark-outline-variant text-light-primary dark:text-dark-primary hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high transition-colors duration-state-change"
+        className="fixed bottom-24 right-4 md:right-8 z-30 inline-flex items-center justify-center w-14 h-14 rounded-full fit-btn-secondary transition-transform duration-state-change active:scale-95"
       >
         <span className="material-symbols-outlined text-headline-md" aria-hidden="true">
           {showAddForm ? 'close' : 'add'}
