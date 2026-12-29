@@ -381,6 +381,25 @@ export const AccountSettingsView: React.FC<AccountSettingsViewProps> = ({
         <h2 className="text-label-lg text-light-on-surface-variant dark:text-dark-on-surface-variant px-gutter-xs">
           Privacy &amp; Data
         </h2>
+        <a
+          href="https://github.com/harshver18122/FITBIT/releases/latest/download/FITMIND-AI.apk"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="p-gutter-lg rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-primary dark:border-dark-primary flex items-center justify-between gap-gutter-md text-left hover:bg-light-surface-container hover:dark:bg-dark-surface-container transition-colors duration-state-change"
+        >
+          <div className="flex flex-col gap-gutter-xs">
+            <span className="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface">
+              Download Android APK
+            </span>
+            <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Install FITMIND AI on any Android phone or tablet
+            </span>
+          </div>
+          <span className="material-symbols-outlined text-light-primary dark:text-dark-primary" aria-hidden="true">
+            android
+          </span>
+        </a>
+
         <button
           type="button"
           onClick={handleExport}

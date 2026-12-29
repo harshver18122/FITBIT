@@ -83,6 +83,18 @@ export const MobileTabletGate: React.FC<MobileTabletGateProps> = ({ children }) 
           </div>
         </div>
 
+        <a
+          href="https://github.com/harshver18122/FITBIT/releases/latest/download/FITMIND-AI.apk"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="w-full inline-flex items-center justify-center gap-gutter-sm min-h-[48px] px-gutter-xl rounded-full fit-btn-primary font-body text-label-lg transition-transform duration-state-change active:scale-95"
+        >
+          <span className="material-symbols-outlined text-title-md" aria-hidden="true">
+            download
+          </span>
+          <span>Download Android APK</span>
+        </a>
+
         <span className="text-label-sm text-on-surface-variant font-mono">
           fitbit-black.vercel.app
         </span>
