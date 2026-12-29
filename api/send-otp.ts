@@ -169,20 +169,22 @@ async function sendSmsOtp(
   const e164 = digits.startsWith('91') && digits.length === 12 ? `+${digits}` : `+91${digits}`;
 
   const twilioSid = process.env.TWILIO_ACCOUNT_SID;
-  const twilioToken = process.env.TWILIO_AUTH_TOKEN;
+  const twilioAuthUser = process.env.TWILIO_API_KEY_SID || twilioSid;
+  const twilioAuthPass =
+    process.env.TWILIO_API_KEY_SECRET || process.env.TWILIO_AUTH_TOKEN;
   const twilioFrom = process.env.TWILIO_PHONE_NUMBER;
 
-  if (!twilioSid || !twilioToken || !twilioFrom) {
+  if (!twilioSid || !twilioAuthUser || !twilioAuthPass || !twilioFrom) {
     return {
       sent: false,
       statusCode: 503,
       error:
-        'SMS OTP delivery is not configured yet. Add TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_PHONE_NUMBER in Vercel Environment Variables.',
+        'SMS OTP delivery is not configured yet. Add TWILIO_ACCOUNT_SID, TWILIO_API_KEY_SID/TWILIO_API_KEY_SECRET (or TWILIO_AUTH_TOKEN), and TWILIO_PHONE_NUMBER in Vercel Environment Variables.',
     };
   }
 
   try {
-    const authHeader = Buffer.from(`${twilioSid}:${twilioToken}`).toString('base64');
+    const authHeader = Buffer.from(`${twilioAuthUser}:${twilioAuthPass}`).toString('base64');
     const formBody = new URLSearchParams({
       To: e164,
       From: twilioFrom,
